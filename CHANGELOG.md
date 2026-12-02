@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- DNA ladders: Takara DL10000 (3584A) and Takara 1 kb DNA Ladder (Dye Plus) (3426A), both verified against Takara's Chinese product pages; AG GL DNA Marker 2000 (AG11904) from Accurate Biology. GL2000 is band-identical to DL2000/Trans2K/D2000 and is listed under ladders that cannot be told apart.
+- 新增三种 DNA Ladder：Takara DL10000（3584A）与 Takara 1 kb DNA Ladder (Dye Plus)（3426A，均对照 Takara 中文官网产品页核对），以及艾科瑞 AG GL DNA Marker 2000（AG11904）。GL2000 条带与 DL2000/Trans2K/D2000 完全相同，已列入无法自动区分清单。
+
 ## [0.6.16] - 2026-11-16
 
 Simpler image and Marker workflows, with crop-based lane corrections and consistent numbering.

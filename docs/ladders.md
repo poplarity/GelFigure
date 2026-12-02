@@ -25,6 +25,8 @@ The table below is generated from `js/ladders.js`. **ref** = the brighter indica
 | `dl2000` | Takara DL2000 | 3427A | 6 | 100–2000 | 750 |
 | `dl5000` | Takara DL5000 | 3428A | 9 | 100–5000 | 1000 |
 | `dl15000` | Takara DL15000 | 3582A | 7 | 250–15000 | — |
+| `dl10000` | Takara DL10000 | 3584A | 7 | 250–10000 | 2000 |
+| `takara1kb` | Takara 1 kb DNA Ladder (Dye Plus) | 3426A | 10 | 1000–10000 | 5000 |
 | `trans2k` | TransGen Trans2K | BM101 | 6 | 100–2000 | 750 |
 | `trans2kplus` | TransGen Trans2K Plus | BM111 | 8 | 100–5000 | 750 |
 | `trans2kplus2` | TransGen Trans2K Plus II | BM121 | 9 | 100–8000 | 750 |
@@ -33,11 +35,15 @@ The table below is generated from `js/ladders.js`. **ref** = the brighter indica
 | `tiangen2000` | Tiangen Marker D2000 | MD114 | 6 | 100–2000 | 750 |
 | `yeasen1kb` | Yeasen GoldBand 1 kb | 10510ES | 13 | 250–12000 | 4000, 1500 |
 | `yeasen100plus` | Yeasen GoldBand 100 bp Plus | 10516ES | 14 | 100–3000 | 1200, 500 |
+| `aggl2000` | AG GL DNA Marker 2000 | AG11904 | 6 | 100–2000 | 750 |
 
 Product pages checked when the entry was added (others: look the catalogue number up on the vendor's site):
 
 - Yeasen GoldBand 1 kb, 10510ES — [yeasen.com](https://www.yeasen.com/products/detail/492) · [EN](https://www.yeasenbio.com/products/10510)
 - Yeasen GoldBand 100 bp Plus, 10516ES — [yeasen.com](https://www.yeasen.com/products/detail/2693) · [EN](https://www.yeasenbio.com/products/10516)
+- Takara DL10000, 3584A — [takarabiomed.com.cn](https://www.takarabiomed.com.cn/Products/ProductsDetail?menuId=137) (7 bands 10000/7000/4000/2000/1000/500/250 bp, 2000 bp bright ~150 ng/5 µl; matches Takara COA 3584A, ALF1431A), read 2026-12
+- Takara 1 kb DNA Ladder (Dye Plus), 3426A — [takarabiomed.com.cn](https://www.takarabiomed.com.cn/Products/ProductsDetail?menuId=165) (10 dsDNA fragments 1 kb–10 kb at 1 kb steps, 5 kb indicator band, 500 ng/5 µl), read 2026-12
+- AG GL DNA Marker 2000, AG11904 — [agbio.com.cn](https://agbio.com.cn/product/gl-dna-marker-2000/) (6 bands 2000/1000/750/500/250/100 bp, 750 bp bright 150 ng/5 µl), read 2026-12
 
 ## Protein ladders / 蛋白 Ladder
 
@@ -109,7 +115,7 @@ Some products have **exactly the same band sizes**. Automatic detection cannot d
 有些产品的条带大小**完全相同**，自动识别无法区分它们——算法只能判断哪些大小吻合，无法知道你上样的是哪家的管子。把你实际用的型号点 ★ 设为常用，识别时就会优先选它；否则成图上可能标成另一家的同规格 Ladder。
 
 - Thermo GeneRuler 100 bp Plus (SM0321) ≡ Yeasen GoldBand 100 bp Plus (10516ES) — both 100–3000 bp, 14 bands
-- Takara DL2000 (3427A) ≡ TransGen Trans2K (BM101) ≡ Tiangen Marker D2000 (MD114) — all 100–2000 bp, 6 bands
+- Takara DL2000 (3427A) ≡ TransGen Trans2K (BM101) ≡ Tiangen Marker D2000 (MD114) ≡ AG GL DNA Marker 2000 (AG11904) — all 100–2000 bp, 6 bands
 - Protein: Bio-Rad Precision Plus Dual Color (161-0374) ≡ All Blue (161-0373) ≡ Kaleidoscope (161-0375) ≡ Unstained (161-0363) — 10–250 kDa, 10 bands
 - Protein: Thermo PageRuler 10–180 (26616) ≡ Yeasen 26616ES ≡ Epizyme WJ107 — 10–180 kDa, 10 bands
 - Protein: Epizyme WJ102 ≡ WJ103 ≡ WJ106 ≡ Sangon C610210 — 10–250 kDa, 11 bands
