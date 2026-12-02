@@ -22,6 +22,8 @@
     { id: 'dl2000', name: 'Takara DL2000 (3427A)', sizes: [2000, 1000, 750, 500, 250, 100], ref: [750] },
     { id: 'dl5000', name: 'Takara DL5000 (3428A)', sizes: [5000, 3000, 2000, 1500, 1000, 750, 500, 250, 100], ref: [1000] },
     { id: 'dl15000', name: 'Takara DL15000 (3582A)', sizes: [15000, 10000, 7500, 5000, 2500, 1000, 250], ref: [] },
+    { id: 'dl10000', name: 'Takara DL10000 (3584A)', sizes: [10000, 7000, 4000, 2000, 1000, 500, 250], ref: [2000] },
+    { id: 'takara1kb', name: 'Takara 1 kb DNA Ladder (Dye Plus) (3426A)', sizes: [10000, 9000, 8000, 7000, 6000, 5000, 4000, 3000, 2000, 1000], ref: [5000] },
     { id: 'trans2k', name: 'TransGen Trans2K (BM101)', sizes: [2000, 1000, 750, 500, 250, 100], ref: [750] },
     { id: 'trans2kplus', name: 'TransGen Trans2K Plus (BM111)', sizes: [5000, 3000, 2000, 1000, 750, 500, 250, 100], ref: [750] },
     { id: 'trans2kplus2', name: 'TransGen Trans2K Plus II (BM121)', sizes: [8000, 5000, 3000, 2000, 1000, 750, 500, 250, 100], ref: [750] },
@@ -29,7 +31,9 @@
     { id: 'trans15k', name: 'TransGen Trans15K (BM161)', sizes: [15000, 10000, 7500, 5000, 3000, 1500, 1000, 500], ref: [5000] },
     { id: 'tiangen2000', name: 'Tiangen Marker D2000 (MD114)', sizes: [2000, 1000, 750, 500, 250, 100], ref: [750] },
     { id: 'yeasen1kb', name: 'Yeasen GoldBand 1 kb (10510ES)', sizes: [12000, 8000, 6000, 5000, 4000, 3000, 2500, 2000, 1500, 1000, 750, 500, 250], ref: [4000, 1500] },
-    { id: 'yeasen100plus', name: 'Yeasen GoldBand 100 bp Plus (10516ES)', sizes: [3000, 2000, 1500, 1200, 1000, 900, 800, 700, 600, 500, 400, 300, 200, 100], ref: [1200, 500] }
+    { id: 'yeasen100plus', name: 'Yeasen GoldBand 100 bp Plus (10516ES)', sizes: [3000, 2000, 1500, 1200, 1000, 900, 800, 700, 600, 500, 400, 300, 200, 100], ref: [1200, 500] },
+    // AG (Accurate Biology / 艾科瑞生物) — band-identical to DL2000/Trans2K/D2000, see docs/ladders.md
+    { id: 'aggl2000', name: 'AG GL DNA Marker 2000 (AG11904)', sizes: [2000, 1000, 750, 500, 250, 100], ref: [750] }
   ].map(l => Object.assign({ kind: 'dna' }, l));
 
   /* Protein ladders: kDa as the manufacturer prints them. Prestained sizes are apparent molecular
