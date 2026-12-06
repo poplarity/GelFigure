@@ -148,7 +148,7 @@ Revision 是对包含 `{sourceSha256, state, ladders}` 的规范 JSON 计算 SHA
 
 分析保存 `analysis.json`、`project.gelfig`、`diagnostic.png`；准备保存 `plan.json`、`project.gelfig`、`resolved-spec.json`、`quality-report.json`。最终导出保留可编辑项目与报告，并提供处理日志、图例及 manifest。文件留在磁盘上，向用户报告路径、限制及已接受的警告。
 
-Agent 校准选择需要工具包内的编辑器或 0.6.17-dev 及更新版本。重开项目请使用包内 index.html 或匹配的离线 HTML；旧正式版不识别新的校准开关。CI 附件内采用 tar.gz 保存执行权限，请先解开该归档再运行启动器。
+Agent 校准选择需要工具包内的编辑器或 0.6.17 及更新版本。重开项目请使用包内 index.html 或匹配的离线 HTML；旧正式版不识别新的校准开关。CI 附件内采用 tar.gz 保存执行权限，请先解开该归档再运行启动器。
 
 API v1 的泳道名保留原样星号。其他文字仍使用旧文本渲染器；新分组、条件或标注文字包含星号时，会明确返回待确认问题，避免静默改变标签。
 

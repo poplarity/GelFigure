@@ -148,7 +148,7 @@ Validation of a nonready plan returns its outstanding questions without applying
 
 Analysis saves `analysis.json`, `project.gelfig`, `diagnostic.png`. Preparation saves `plan.json`, `project.gelfig`, `resolved-spec.json`, `quality-report.json`. Final exports keep the editable project and reports, with processing log, legend and manifest. Keep these files on disk and report paths and approved limitations to the user.
 
-Agent calibration choices are saved for the bundled/dev editor (0.6.17-dev or newer). Use the included index.html or matching offline HTML to reopen; older published editors do not understand this new flag. Portable CI artifacts contain a tar.gz archive to retain executable permissions; extract that archive before running the launcher.
+Agent calibration choices are saved for the bundled/web editor (0.6.17 or newer). Use the included index.html or matching offline HTML to reopen; older published editors do not understand this new flag. Portable CI artifacts contain a tar.gz archive to retain executable permissions; extract that archive before running the launcher.
 
 API v1 preserves literal asterisks in lane names. Non-lane fields still use the legacy text renderer; asterisks in new group/condition/annotation text produce an explicit preparation question instead of silently changing the label.
 

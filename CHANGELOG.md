@@ -4,14 +4,41 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Changed
-- Agent projects persist explicit Marker calibration participation for stable size labels in the bundled/dev web editor; legacy projects retain their prior behavior.
+## [0.6.17] - 2026-12-07
+
+First-time lab default presets with a visual custom Marker builder, manual lane-name line breaks, improved overexposed-gel segmentation and DNA/protein detection, and local Agent CLI/MCP tools.
+
+**中文摘要**
+- 新增首次使用「实验室常用预设」引导：可一次选定常用绘图样式与 DNA / 蛋白常用 Marker，并提供可视化自定义 Marker 构建器（一键基于相近型号微调、点击常见条带快速增删、实时预览），缓存在本机浏览器，后续导入胶图自动生效。
+- 改进 Marker 与过曝胶图识别：优先识别收藏的常用 Marker，新增核对条带 2 点快速校准；优化过曝条带、胶边反光、空胶灰尘及弱拖尾泳道的自动裁切与分道，并修正真实 UV 荧光 DNA 胶的胶种识别。
+- 泳道名支持手动换行（`Shift+Enter` / 换行按钮），同步支持 SVG、可编辑 PPT 和样式模板；新增红框顶部“✥ 移动框”抓手、侧栏“＋ 自定义型号”直达按钮及“样品从 1 编号（跳过 Marker）”选项。
+- 修复分组横线拖拽在最末泳道和斜排文字下受阻、成图上目标条带箭头点击被重叠标注拦截、窄桌面上方提示不可见及部分场景 PNG 导出异常等问题；同时在独立 `agent/` 目录新增本地 Agent CLI、MCP 与配套 skill。
 
 ### Added
+- Non-blocking first-time **Lab default presets** onboarding card and wizard (`#presetDlg`, also reachable from `File`, Mobile `More`, and the Marker sidebar): pick starred DNA/protein markers or build a custom marker visually (1-click `Customise` from any close model, clickable common band-size pills, single-number add, live miniature ladder preview, and auto-expansion when a search finds no match) alongside default font, size, DPI, per-gel-type units, lane angle/numbering, width, splice style and frame — persisted durably in browser storage and automatically applied to every future gel import.
+- Manual line breaks (`Shift+Enter` / `↵ New line`) for lane names across horizontal and rotated layouts, preserving inline formatting in SVG, editable PowerPoint and templates.
+- Visible `✥ Move box` crop-translation handle on the red crop box (alongside `Shift+drag inside`) for shifting fixed-size crops between upper and lower gel rows.
+- Direct `+ Custom ladder` entry in the Marker sidebar and a `Samples from 1 (skip markers)` option in Layout → Numbering.
+- Prominent starred-ladder summary and quick access (`Star common…` / `Re-detect with starred`) in the Marker sidebar, direct 1-click star toggles in the searchable ladder chooser, and 1-click starred ladder pill chips + merged-band hint on each Marker card.
+- Guided 2-point quick alignment (`2-point quick align`) in `Review bands` with Step 1/2 prompts, on-canvas target snap hints, and automatic alignment of all intermediate bands after marking top and bottom ends.
+- Font weight control in Target band arrow popovers (reflected in SVG, editable PowerPoint, and style templates), draggable `#popover` handles on desktop, and contextual `#selBar` lane/arrow actions on desktop raw-image selections.
 - Local Agent tools in a separate `agent/` package: strict, versioned analysis/prepare/render/revise/validate contracts, CLI and stdio MCP using the same web engine, with isolated offline browser execution and immutable run directories.
 - Pre-render questions for missing/conflicting experimental information, explicit warning acceptance, source/project/custom-ladder revision and plan integrity checks, compact results and bounded diagnostic/preview MCP resources.
 - A portable `gelfigure` skill that reads authorized experimental records, preserves evidence and sample identities, asks unresolved questions before export and supports continued project edits.
 - Portable-bundle assembly with official checksum-verified Node, matched managed Chromium, launchers, licenses and platform CI; ordinary web/offline HTML remains independent of Node/MCP.
+
+### Changed
+- Agent projects persist explicit Marker calibration participation for stable size labels in the bundled/dev web editor; legacy projects retain their prior behavior.
+- Starred common ladders now take priority when identifying Marker lanes (not only when naming already-picked lanes), while keeping a clean fallback to the full library when none fits.
+- Generalized dense/compressed Marker detection: wider morphological baseline subtraction preserves dense 50/100 bp clusters, resolution-aware effective band coverage avoids penalizing merged high-MW bands, multi-ladder joint matching re-scores top combinations with full smooth-chain alignment, and companion marker lanes follow a calibrated multi-marker check.
+- Re-matching a marker after placing manual calibration anchors now automatically reveals newly matched bands while keeping explicitly hidden labels hidden, and `Re-detect with starred` re-evaluates non-manually-pinned markers.
+- Improved automatic cropping and lane segmentation on gels with overexposed/saturated bands, bright gel cut-edge glare, empty-gel dust specks, or faint smear lanes: detects the gel slab to exclude exterior glare and cut-edge refraction rims, applies dynamic-range soft compression and flat-top peak centering in lane profiling, excludes empty-well double walls from band-region pitch voting, rejects narrow dust/bubble peaks by lane-width consistency, guards `dividedPitch` against splitting well-separated lanes, and preserves faint smear lanes in `loadedLaneRange`.
+
+### Fixed
+- Fixed section-progress step indicators (`Marker` step no longer stays highlighted when lanes are unnamed), kept the sub-topbar coach visible at 901–1250 px desktop widths, clarified `Size arrow` vs `In-gel text box` tool names and `Save style` (no-image) descriptions, and streamlined Start Screen and re-detect helper copy.
+- Fixed group-line dragging stopping short of the last lane (and failing on rotated lane labels) by adding column-wide preview hit areas and horizontal lane-column tracking during drags.
+- Fixed target-band placement clicks being intercepted by overlapping annotations in figure view, added out-of-crop click guidance on the raw image, and hardened PNG raster export with `img.decode()` and explicit oversized-canvas error handling.
+- Fixed DNA vs. protein gel-type detection on real UV fluorescence gels with non-zero gel-slab background: measures band thickness at half-height above the gel baseline (`p.sig`) instead of raw `v/2`, requires band-rich lanes to span a meaningful share of the gel before voting `richLanes` for protein (so 3-marker DNA gels are not misclassified), calibrates the log-linear curve residual for real agarose Ferguson curvature, and prevents interior replicate lysate lanes on protein purification gels from outvoting a higher-quality outer Marker lane.
 
 
 ## [0.6.16] - 2026-11-16
@@ -429,7 +456,8 @@ First public release.
 - Content Security Policy that blocks all network access.
 - Engine and interaction self-tests, run in Chromium, Firefox and WebKit.
 
-[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.16...HEAD
+[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.17...HEAD
+[0.6.17]: https://github.com/poplarity/GelFigure/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/poplarity/GelFigure/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/poplarity/GelFigure/compare/v0.6.14...v0.6.15
 [0.6.14]: https://github.com/poplarity/GelFigure/compare/v0.6.13...v0.6.14

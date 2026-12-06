@@ -4,17 +4,16 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first (no build step, bilingual strings, ladder sources, `npm test`). This file adds what is not obvious from the code: how the pieces fit, the rules that keep the project healthy, how releases are made, and what is still open.
 
-## 接手状态 / Handover checkpoint — 2026-11-16
+## 接手状态 / Handover checkpoint — 2026-12-07
 
-- **已发布 v0.6.16**：图像区与 Marker 操作精简、统一型号搜索/预览、明确自定义型号应用对象，以及框内泳道清理和从 1 编号。以标签 [`v0.6.16`](https://github.com/poplarity/GelFigure/tree/v0.6.16) 为准；上一个正式版保留在 [`release/0.6.15`](https://github.com/poplarity/GelFigure/tree/release/0.6.15)，请勿覆盖。
-- **`dev` 与 `main` 在本次发布时一致**。接手前检查实时分支、工作区和用户最新要求；本节是发布快照。v0.6.15 的 Safari、字重、自由文本框、粘贴和导出修复均已发布，不要当作未完成任务重做。
-- **检测验证范围**：原反馈的 180 kDa 漏识别修复随 v0.6.15 发布，只通过合成图回归，具体品牌、型号与真实胶图尚未核验。恢复仅使用可靠匹配后已有的邻近淡峰，不补造缺失条带。真实胶图回归集需维护者维护；手机仍仅有模拟视口验证，本次未新增手机端范围。
-- **原生应用核验**：v0.6.15 曾在 macOS Safari 27.0 打开离线版并导出带编号的 PNG；v0.6.16 开发期间原生 Safari 加载过新侧栏，详细交互与显示由 Chromium/Firefox/WebKit 自动回归及桌面 WebKit 截图检查覆盖。PPTX 通过 ZIP/XML 结构与位置校验，未在原生 PowerPoint 中打开。
+- **已发布 v0.6.17**：首次使用「实验室常用预设」与可视化自定义 Marker 构建器、常用 Marker 优先识别与 2 点快速校准、泳道名手动换行、红框平移抓手、样品跳过 Marker 从 1 编号、分组拖拽/目标条带箭头点击/PNG 导出修复、过曝胶图自动裁切分道与真实 UV DNA 胶种识别改进，以及独立 `agent/` 目录中的本地 Agent CLI / MCP / skill 工具包。以标签 [`v0.6.17`](https://github.com/poplarity/GelFigure/tree/v0.6.17) 为准；上一个正式版保留在 [`release/0.6.16`](https://github.com/poplarity/GelFigure/tree/release/0.6.16)，请勿覆盖。
+- **`dev` 与 `main` 在本次发布时一致**。接手前检查实时分支、工作区和用户最新要求；本节是发布快照。
+- **检测验证范围**：过曝条带、胶边反光、空胶灰尘及弱拖尾泳道的裁切/分道/胶种识别在维护者本机 30 张真实胶图（仓库外，未提交）上全部核验通过，并补充了合成回归测试（`tests/dev-audit.mjs`、`tests/marker-guidance.mjs`）。不向 `js/ladders.js` 盲目新增内置 Marker，优先通过预设向导与可视化自定义构建器满足不同实验室的 Marker 需求。手机端仍仅有模拟视口验证，PPTX 通过 ZIP/XML 结构与位置校验（未在原生 PowerPoint 中打开）。
 - **GitHub issue #1（Pierce 26610）** 已在 v0.6.14 发布：116 / 66.2 / 45 / 35 / 25 / 18.4 / 14.4 kDa，7 条带、无加亮参考带，来源 MAN0011769。
 
-## Agent tools development — 2026-11-19
+## v0.6.17 maintenance notes (Agent tools & web presets)
 
-`dev` adds a separate local Agent tool package and `skills/gelfigure`; `main`/v0.6.16 remain the published webpage. Web changes are limited to a backward-compatible per-marker `calibrationEnabled` flag and logging it, so agent projects reopen consistently in the bundled/dev editor. Missing flags preserve legacy calibration; App.alignMarker re-enables it. Published v0.6.16 does not read this flag. Read `agent/CONTRACT.md`, `docs/agent-interface*.md` and the approved `docs/plans/2026-11-19-agent-interface-*.md` before changing the tool workflow.
+`v0.6.17` ships the separate local Agent tool package (`agent/`) and `skills/gelfigure` alongside the web updates. Web compatibility uses the backward-compatible per-marker `calibrationEnabled` flag so agent projects reopen consistently in the web/offline editor. Missing flags preserve legacy calibration; App.alignMarker re-enables it. Read `agent/CONTRACT.md`, `docs/agent-interface*.md` and the approved `docs/plans/2026-11-19-agent-interface-*.md` before changing the tool workflow.
 
 `agent/host.html` loads only existing engine/render/export modules plus a memory-only bootstrap and bounded facade. No UI scripts, browser history, downloads/support/feedback/update flows or external requests are used. `agent/src/service.mjs` serializes isolated jobs, validates workspace-contained paths and size limits, and creates immutable artifact runs. `plan.mjs` validates syntax and emits semantic questions; `common.mjs` binds source, state and custom ladder definitions. Ready plans are rechecked against persisted project, spec, engine and quality before final output. Missing identity/order/model information must never be replaced by detection guesses or an acknowledgement. `expectedRevision` binds the creation input; plan.revision binds its resulting project. Run `npm ci --prefix agent`, `npm run setup --prefix agent`, `npm test --prefix agent`; no agent deps are added to the web runtime.
 

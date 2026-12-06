@@ -1,14 +1,14 @@
 /* Short bilingual release summaries, newest first. Keep the first version equal to App.VERSION.
  * Detailed history lives in CHANGELOG.md; this small local catalogue also works in offline HTML. */
 window.GelFigureReleases = Object.freeze([
-  {version:'0.6.17-dev',date:'2026-11-19',zh:[
-    '新增本地 Agent CLI、MCP 和配套 skill，先核对实验信息再出图。',
-    '生成可编辑项目、规范检查与处理记录，支持对话继续修改。',
-    'Agent 项目的 Marker 校准选择在网页重开后保持一致。'
+  {version:'0.6.17',date:'2026-12-07',zh:[
+    '新增首次使用“实验室常用预设”与可视化自定义 Marker 构建器，常用参数和 Marker 长期缓存在浏览器并自动生效。',
+    '改进过曝条带、胶边反光、空胶灰尘及真实 UV 胶的自动裁切、分道与胶种识别；优先识别收藏 Marker，新增 2 点快速校准。',
+    '泳道名支持手动换行，新增红框平移抓手与跳过 Marker 编号，修复分组拖拽/箭头点击及 PNG 导出问题，并加入本地 Agent CLI/MCP 工具。'
   ],en:[
-    'Local Agent CLI, MCP and skill prepare experimental information before final export.',
-    'Editable projects, structured quality reports and processing records support continued revisions.',
-    'Marker calibration choices in Agent projects survive reopening in the web editor.'
+    'Added first-time Lab default presets with a visual custom Marker builder, saved locally and auto-applied on future gel imports.',
+    'Improved auto-crop, lane segmentation and UV DNA gel-type detection on overexposed/glare gels, plus starred-marker priority and 2-point quick align.',
+    'Added manual lane-name line breaks, a visible crop-move handle, skip-marker numbering, drag/arrow/PNG export fixes, and local Agent CLI/MCP tools.'
   ]},
   {version:'0.6.16',date:'2026-11-16',zh:[
     '图像与 Marker 侧栏精简：常用操作直达，角度微调、手动对比度、样式与明细按需展开。',
