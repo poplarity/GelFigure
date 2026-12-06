@@ -86,7 +86,11 @@
     App.selArrow = k;
     setMode(null);
     App.commit();
-    requestAnimationFrame(() => arrowPopover(k, prev.querySelector(`g[data-edit="arrow"][data-k="${k}"]`)));
+    const open = () => {
+      if (S()?.arrows[k]) arrowPopover(k, prev.querySelector(`g[data-edit="arrow"][data-k="${k}"]`) || prev);
+    };
+    if (prev.querySelector(`g[data-edit="arrow"][data-k="${k}"]`)) open();
+    else requestAnimationFrame(open);
   };
 
   /* A free text box lives inside the gel image (x, y in rotated-image pixels). It can carry an
@@ -148,7 +152,7 @@
     $('fedSizeLbl').textContent = edit.kind === 'lane' ? (S().lanes[edit.id].nameStyle?L('此泳道字号','This lane'):L('统一泳道字号', 'All lane names')) : edit.kind === 'group' ? L('字号', 'Size') : L('本行字号', 'Row size');
     $('fedSize').textContent = curSize() + ' pt';
     $('fedReset').classList.toggle('hidden', !own);
-    $('fedBr').classList.toggle('hidden', edit.kind !== 'group');
+    $('fedBr').classList.toggle('hidden', edit.kind !== 'group' && edit.kind !== 'lane');
     $('fedMarker').classList.toggle('hidden', edit.kind !== 'lane');
     $('fedTextTools').classList.toggle('hidden',edit.kind!=='lane');$('fedLaneSettings').classList.toggle('hidden',edit.kind!=='lane');
     if(edit.kind==='lane'){
@@ -169,7 +173,7 @@
     const weight = String((edit.kind === 'lane' ? S().lanes[edit.id].weight : editedObject().weight) || 400);
     $('fedWeight').value = weight;
     fed.style.fontWeight = weight;
-    $('fedHint').textContent = edit.kind === 'group' && !coarse.matches ? L('Shift+Enter 换行', 'Shift+Enter: new line') : '';
+    $('fedHint').textContent = (edit.kind === 'group' || edit.kind === 'lane') && !coarse.matches ? L('Shift+Enter 换行', 'Shift+Enter: new line') : '';
   }
   function placeBar() {
     const r = fed.getBoundingClientRect();
@@ -209,8 +213,8 @@
     if(kind==='lane'){edit.stack=[nameEditSnapshot()];edit.cursor=0;}
     if (kind === 'lane') { App.selLane = id; G.Editor.draw(); }
   }
-  // only a group label keeps line breaks; tidy spaces around them
-  const clean = (kind, v) => (kind === 'group'
+  // group labels and lane names keep explicit line breaks; tidy spaces around them
+  const clean = (kind, v) => (kind === 'group' || kind === 'lane'
     ? v.split('\n').map(s => s.trim()).join('\n').replace(/\n{2,}/g, '\n').trim()
     : v.replace(/\s*\n\s*/g, ' ').trim());
   function closeEd(revert) {
@@ -233,7 +237,7 @@
   fed.addEventListener('input', () => {
     if (!edit) return;
     if(edit.state!==S()){reset();return;}
-    if (edit.kind !== 'group' && fed.value.includes('\n')) fed.value = fed.value.replace(/\n/g, ' ');   // pasted text
+    if (edit.kind !== 'group' && edit.kind !== 'lane' && fed.value.includes('\n')) fed.value = fed.value.replace(/\n/g, ' ');   // pasted text
     if(edit.kind==='lane'){edit.runs=G.NameText.edit(edit.runs,fed.value);G.NameText.write(S().lanes[edit.id],edit.runs);}
     else setVal(edit.kind, edit.id, fed.value);
     autoRows();syncBar();recordNameEdit();App.refresh();
@@ -245,16 +249,17 @@
     if(nameUndoKey(e))return;
     if (!edit || edit.composing || composing(e)) return;          // IME is choosing characters: Enter belongs to it
     if (e.key === 'Escape') { e.preventDefault(); closeEd(true); return; }
-    // Shift+Enter in a group label = a line break (the textarea inserts it)
-    if (e.key === 'Enter' && edit.kind === 'group' && (e.shiftKey || e.altKey)) return;
+    // Shift+Enter / Alt+Enter in a group label or lane name = a line break (the textarea inserts it)
+    if (e.key === 'Enter' && (edit.kind === 'group' || edit.kind === 'lane') && (e.shiftKey || e.altKey)) return;
     if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       const { kind, id } = edit;
       closeEd(false);
       if (kind === 'lane') {
-        const fl = G.UI.figLanes(), k = fl.indexOf(id) + (e.shiftKey ? -1 : 1);
+        const prevLane = e.key === 'Tab' && e.shiftKey;
+        const fl = G.UI.figLanes(), k = fl.indexOf(id) + (prevLane ? -1 : 1);
         if (k >= 0 && k < fl.length) requestAnimationFrame(() => openEd('lane', fl[k]));
-        else G.UI.toast(e.shiftKey ? L('已是第一条', 'This is the first lane') : L('泳道名称填完了', 'All lane names are filled in'));
+        else G.UI.toast(prevLane ? L('已是第一条', 'This is the first lane') : L('泳道名称填完了', 'All lane names are filled in'));
       }
     }
   });
@@ -313,18 +318,63 @@
     fed.focus();
   });
 
-  /* ---------- arrow popover ---------- */
-  let popK = -1, popAnno = null;
+  /* ---------- arrow / annotation popover ---------- */
+  let popK = -1, popAnno = null, popPos = null, popDrag = null;
+  function endPopDrag() {
+    if (!popDrag) return;
+    const d = popDrag; popDrag = null;
+    pop.classList.remove('is-dragging');
+    try { if (pop.hasPointerCapture(d.id)) pop.releasePointerCapture(d.id); } catch (_) {}
+  }
   function closePop() {
+    endPopDrag();
     if (popK >= 0 || popAnno) { popK = -1; popAnno = null; pop.classList.add('hidden'); App.commit(); }
   }
-  function placePop(anchor) {
-    const r = (anchor || prev).getBoundingClientRect();
-    pop.classList.remove('hidden');
-    const pw = 250, ph = pop.offsetHeight;
-    pop.style.left = clamp(r.right + 10 + pw > innerWidth ? r.left - pw - 10 : r.right + 10, 6, innerWidth - pw - 6) + 'px';
-    pop.style.top = clamp(r.top - 20, 58, innerHeight - ph - 8) + 'px';
+  function movePop(x, y, remember = false) {
+    if (phone()) { pop.style.left = ''; pop.style.top = ''; pop.style.maxWidth = ''; pop.style.maxHeight = ''; return; }
+    const v = window.visualViewport, left = (v?.offsetLeft || 0) + 6, top = (v?.offsetTop || 0) + 58;
+    const width = v?.width || innerWidth, height = v?.height || innerHeight;
+    const pw = pop.offsetWidth || 264, ph = pop.offsetHeight || 200;
+    const pos = { x: clamp(x, left, Math.max(left, left + width - pw - 12)), y: clamp(y, top, Math.max(top, (v?.offsetTop || 0) + height - ph - 8)) };
+    if (pop.style.left !== pos.x + 'px') pop.style.left = pos.x + 'px';
+    if (pop.style.top !== pos.y + 'px') pop.style.top = pos.y + 'px';
+    if (remember) popPos = pos;
   }
+  function placePop(anchor) {
+    pop.classList.remove('hidden');
+    if (phone()) { movePop(0, 0, false); return; }
+    const r = (anchor || prev).getBoundingClientRect(), pw = pop.offsetWidth || 264;
+    const defX = r.right + 10 + pw > innerWidth ? r.left - pw - 10 : r.right + 10;
+    movePop(popPos ? popPos.x : defX, popPos ? popPos.y : r.top - 20, !!popPos);
+  }
+  const popHead = title => `<div class="marker-pop-head"><button type="button" class="marker-pop-grip" title="${L('拖动移动；方向键微调', 'Drag to move; arrow keys nudge')}" aria-label="${esc(title)} · ${L('移动面板', 'Move panel')}">${esc(title)}</button><button type="button" class="btn sm ghost" id="popClose" aria-label="${L('关闭', 'Close')}">×</button></div>`;
+  pop.addEventListener('pointerdown', e => {
+    if (phone()) return;
+    const handle = e.target.closest('.marker-pop-grip');
+    if (!handle || e.button !== 0 || popDrag) return;
+    e.preventDefault(); e.stopPropagation(); handle.focus({ preventScroll: true });
+    const r = pop.getBoundingClientRect();
+    popDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top };
+    pop.classList.add('is-dragging');
+    try { pop.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  pop.addEventListener('lostpointercapture', endPopDrag);
+  pop.addEventListener('keydown', e => {
+    if (phone() || e.isComposing || !e.target.closest('.marker-pop-grip')) return;
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!d) return;
+    e.preventDefault(); const r = pop.getBoundingClientRect(), step = e.shiftKey ? 20 : 5;
+    movePop(r.left + d[0] * step, r.top + d[1] * step, true);
+  });
+  window.addEventListener('pointermove', e => {
+    if (!popDrag || popDrag.id !== e.pointerId) return;
+    if (e.cancelable) e.preventDefault();
+    movePop(popDrag.left + e.clientX - popDrag.x, popDrag.top + e.clientY - popDrag.y, true);
+  }, { passive: false });
+  ['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, e => { if (popDrag?.id === e.pointerId) endPopDrag(); }));
+  window.addEventListener('blur', endPopDrag);
+  window.addEventListener('resize', () => { endPopDrag(); if (!pop.classList.contains('hidden')) { const r = pop.getBoundingClientRect(); movePop(r.left, r.top, !!popPos); } });
+  App.on(w => { if (w === 'loaded') { popPos = null; endPopDrag(); } });
 
   // this item's own font size; empty = the figure's font size
   const ptField = (id, v) => `<div class="field inline"><label class="inline-label" for="${id}">${L('字号', 'Size')}</label>
@@ -407,11 +457,12 @@
           <input type="range" id="qAt" min="0" max="100" step="1" value="${at}"><output id="qAtOut">${at}%</output></div>
         <p class="hint">${L('用于注明染色方法、抗体或曝光时间；拖动滑杆可让它避开 Marker 数字或其它文字。角度可自由旋转（默认左 -90°、右 90°、下方 0°）。*斜体* 写法同泳道名。', 'For the stain, antibody or exposure time. Drag the slider so it clears the marker numbers or other text. The angle is free (default −90° left, 90° right, 0° below). *italic* works as in lane names.')}</p>`;
     }
-    pop.innerHTML = `<h4>${title}</h4>${body}${ptField('qPt', a.pt)}${weightField('qWeight', a.weight)}${colorField('qColor',a.color)}
+    pop.innerHTML = `${popHead(title)}${body}${ptField('qPt', a.pt)}${weightField('qWeight', a.weight)}${colorField('qColor',a.color)}
       <div class="actions"><button class="btn sm danger" id="qDel">${L('删除', 'Delete')}</button><button class="btn sm primary" id="qOk">${L('完成', 'Done')}</button></div>`;
     placePop(anchor);
     const upd = () => App.refresh();
     const q = id => pop.querySelector('#' + id);
+    if (q('popClose')) q('popClose').onclick = closePop;
     bindPt(q('qPt'), a);
     bindColor('qColor',a);
     if (q('qWeight')) q('qWeight').addEventListener('change', e => { const w = +e.target.value; if (w === 400) delete a.weight; else a.weight = w; upd(); G.Editor.draw(); });
@@ -484,7 +535,7 @@
       if (info.perMarker.length > 1) estHtml += '<br>' + info.perMarker.map(p => L(`孔 ${p.lane + 1}：`, `well ${p.lane + 1}: `) + App.fmtSize(p.bp) + (p.extrap ? L('（外推）', ' (extrapolated)') : '')).join(L('；', '; '))
         + (info.disagree ? ' <span class="warn-t">' + L('两者相差 &gt;10%', 'differ by &gt;10%') + '</span>' : '');
     }
-    pop.innerHTML = `<h4>${L('目标条带箭头', 'Target band arrow')}</h4>
+    pop.innerHTML = `${popHead(L('目标条带箭头', 'Target band arrow'))}
       <div class="field"><input type="text" id="pName" placeholder="${L('名称（可空），如 GAPDH、PCR 产物', 'Name (optional), e.g. GAPDH, PCR product')}" value="${esc(a.text)}"></div>
       <div class="field inline"><label class="inline-label">${L('标记', 'Mark')}</label>
         <select id="pSym" style="width:auto"><option value="arrow">◀ ${L('箭头', 'Arrowhead')}</option><option value="star">* ${L('非特异条带', 'Non-specific band')}</option><option value="hash"># ${L('降解产物等', 'Degradation product etc.')}</option><option value="dagger">† ${L('其他', 'Other')}</option></select></div>
@@ -494,12 +545,14 @@
       <div class="field inline"><label class="inline-label">${L('位置', 'Side')}</label>
         <select id="pSide" style="width:auto"><option value="">${L('自动', 'Auto')}</option><option value="right">${L('右侧', 'Right')}</option><option value="left">${L('左侧', 'Left')}</option></select>
         <span class="hint" style="margin:0">${L('上下位置在原图上拖品红线', 'Drag the magenta line on the image to move it')}</span></div>
-      ${ptField('pPt', a.pt)}${colorField('pColor',a.color)}
+      ${ptField('pPt', a.pt)}${weightField('pWeight', a.weight)}${colorField('pColor',a.color)}
       <div class="actions"><button class="btn sm danger" id="pDel">${L('删除', 'Delete')}</button><button class="btn sm primary" id="pOk">${L('完成', 'Done')}</button></div>`;
     pop.querySelector('#pSide').value = a.side || '';
     pop.querySelector('#pSym').value = a.sym || 'arrow';
     placePop(anchor);
     const upd = () => App.refresh();
+    if (pop.querySelector('#popClose')) pop.querySelector('#popClose').onclick = closePop;
+    pop.querySelector('#pWeight').addEventListener('change', e => { const w = +e.target.value; if (w === 400) delete a.weight; else a.weight = w; upd(); });
     pop.querySelector('#pSym').addEventListener('change', e => {
       a.sym = e.target.value;
       // a symbol marks a band as "not the one": it does not carry a size unless typed in
@@ -525,7 +578,24 @@
 
   /* ---------- preview pointer handling ---------- */
   let press = null, dragLabel = null, dragNote = null, noteDragged = false;
-  const laneAt = (x, y) => { const el = document.elementFromPoint(x, y); const g = el && el.closest && el.closest('g[data-edit="lane"]'); return g ? +g.dataset.src : null; };
+  const laneAt = (x, y, dragging) => {
+    const el = document.elementFromPoint(x, y);
+    const g = el && el.closest && el.closest('g[data-edit="lane"]');
+    if (g) return +g.dataset.src;
+    if (!dragging) return null;
+    // While dragging a group line, resolve by horizontal lane column so fast drags, rotated labels
+    // or sweeping slightly past the outermost lane never drop the last lane.
+    const lanes = [...prev.querySelectorAll('g[data-edit="lane"]')];
+    if (!lanes.length) return null;
+    let best = null, bd = Infinity;
+    for (const ln of lanes) {
+      const hit = ln.querySelector('rect') || ln;
+      const r = hit.getBoundingClientRect();
+      const cx = r.left + r.width / 2, d = Math.abs(x - cx);
+      if (d < bd) { bd = d; best = +ln.dataset.src; }
+    }
+    return best;
+  };
   // preview coordinates: the figure is in points, while notes are stored in crop pixels. `_lastGel`
   // already knows the splice mapping, so undo it instead of guessing a linear scale.
   const noteFig = n => {
@@ -582,11 +652,12 @@
     }
   });
   function makeGroup(a, b) {
-    S().groups.push({ from: Math.min(a, b), to: Math.max(a, b), text: '' });
-    const k = S().groups.length - 1;
+    const g = { from: Math.min(a, b), to: Math.max(a, b), text: '' }, st = S();
+    st.groups.push(g);
+    const k = st.groups.length - 1;
     setMode(null);
     App.commit();
-    requestAnimationFrame(() => openEd('group', k));
+    requestAnimationFrame(() => { if (S() === st && st.groups[k] === g && !App.mode) openEd('group', k); });
   }
   window.addEventListener('pointermove', e => {
     if (dragNote) {
@@ -612,7 +683,7 @@
     if (!press) return;
     if (e.cancelable) e.preventDefault();
     if (Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 6) press.moved = true;
-    if (press.moved) { const l = laneAt(e.clientX, e.clientY); if (l != null) press.end = l; highlight(press.src, press.end); }
+    if (press.moved) { const l = laneAt(e.clientX, e.clientY, true); if (l != null) press.end = l; highlight(press.src, press.end); }
   });
   window.addEventListener('pointerup', e => {
     if (dragNote) {
@@ -644,8 +715,25 @@
   prev.addEventListener('click', e => {
     if (noteDragged) { noteDragged = false; return; }
     if (!S()) return;
+    if (App.mode === 'arrow' || App.mode === 'marker-lane' || App.mode === 'note' || App.mode === 'note-arrow') {
+      const gelImg = prev.querySelector('image[data-edit="gel"]'), gel = App._lastGel, c = S().crop;
+      if (gelImg && gel) {
+        const rect = gelImg.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
+          const px = fx * gel.canvas.width;
+          const seg = gel.segs.find(s => px >= s.off && px <= s.off + (s.px1 - s.px0)) || gel.segs[0];
+          const x = c.x + seg.px0 + (px - seg.off), y = c.y + fy * c.h;
+          if (App.mode === 'marker-lane') G.MarkerUI.pickAt(x);
+          else if (App.mode === 'arrow') App.placeArrow(x, y);
+          else App.placeNote(App.mode, x, y);
+          return;
+        }
+      }
+      if (App.mode !== 'marker-lane') { G.UI.toast(L('请点在凝胶图像上', 'Click on the gel image')); return; }
+    }
     const g = e.target.closest('[data-edit]');
-    if (!g) { if (App.mode === 'arrow' || App.mode === 'note' || App.mode === 'note-arrow') G.UI.toast(L('请点在凝胶图像上', 'Click on the gel image')); return; }
+    if (!g) return;
     const kind = g.dataset.edit;
     if (kind === 'marker') { G.MarkerUI.labelPopover(+g.dataset.marker, +g.dataset.band, g); return; }
     if (kind === 'group') openEd('group', +g.dataset.k);
@@ -656,17 +744,6 @@
       App.commit();
     } else if (kind === 'arrow') arrowPopover(+g.dataset.k, g);
     else if (kind === 'box' || kind === 'bracket' || kind === 'label' || kind === 'note') { App.selAnno = { kind, k: +g.dataset.k }; annoPopover(kind, +g.dataset.k, g); G.Editor.draw(); }
-    else if (kind === 'gel' && (App.mode === 'arrow' || App.mode === 'marker-lane' || App.mode === 'note' || App.mode === 'note-arrow')) {
-      // map the click on the composed gel image back to raw-image coordinates
-      const rect = g.getBoundingClientRect(), gel = App._lastGel, c = S().crop;
-      const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
-      const px = fx * gel.canvas.width;
-      const seg = gel.segs.find(s => px >= s.off && px <= s.off + (s.px1 - s.px0)) || gel.segs[0];
-      const x = c.x + seg.px0 + (px - seg.off), y = c.y + fy * c.h;
-      if (App.mode === 'marker-lane') G.MarkerUI.pickAt(x);
-      else if (App.mode === 'arrow') App.placeArrow(x, y);
-      else App.placeNote(App.mode, x, y);
-    }
   });
 
   window.addEventListener('keydown', e => {

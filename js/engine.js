@@ -257,6 +257,71 @@
     return Math.round(best * 10) / 10;
   }
 
+  // Detect a gel slab sitting on a contrasting tray (dark UV tray or bright scanner border).
+  // Returns { x0, x1, y0, y1, hasL, hasR, hasT, hasB } in sig coordinates, or null when the image
+  // has no clear tray border (pre-cropped gel or flat background).
+  function findGelSlab(sig) {
+    const { w, h, data } = sig;
+    if (w < 32 || h < 32) return null;
+    const yA = Math.round(h * 0.05), yB = Math.round(h * 0.95);
+    const stepY = Math.max(1, ((yB - yA) / 120) | 0);
+    const colQ = new Float32Array(w), buf = [];
+    for (let x = 0; x < w; x++) {
+      buf.length = 0;
+      for (let y = yA; y < yB; y += stepY) buf.push(data[y * w + x]);
+      buf.sort((a, b) => a - b);
+      colQ[x] = buf[Math.floor(buf.length * 0.6)];
+    }
+    const cq = gaussSmooth(colQ, Math.max(1, w / 350));
+    const cs = Float32Array.from(cq).sort();
+    const bgX = cs[Math.floor(cs.length * 0.08)], hiX = cs[Math.floor(cs.length * 0.88)];
+    if (hiX - bgX < 0.025) return null;
+    const thrX = bgX + (hiX - bgX) * 0.35;
+    let x0 = -1, x1 = -1, best = 0, cur = -1;
+    for (let x = 0; x < w; x++) {
+      if (cq[x] > thrX) { if (cur < 0) cur = x; }
+      else { if (cur >= 0 && x - cur > best) { best = x - cur; x0 = cur; x1 = x - 1; } cur = -1; }
+    }
+    if (cur >= 0 && w - cur > best) { best = w - cur; x0 = cur; x1 = w - 1; }
+    if (best < w * 0.14) return null;
+    const hasL = x0 > w * 0.02, hasR = x1 < w * 0.98;
+    if (!hasL && !hasR) return null;
+    // verify the exterior outside [x0, x1] is genuinely darker than the slab body
+    buf.length = 0;
+    for (let x = 0; x < x0; x++) buf.push(cq[x]);
+    for (let x = x1 + 1; x < w; x++) buf.push(cq[x]);
+    if (buf.length) {
+      buf.sort((a, b) => a - b);
+      if (buf[buf.length >> 1] > bgX + (hiX - bgX) * 0.25) return null;
+    }
+    // vertical slab bounds from row medians inside the horizontal slab interior
+    const pad = Math.max(2, Math.round(best * 0.05));
+    const ix0 = clamp(x0 + pad, 0, w - 1), ix1 = clamp(x1 - pad, ix0, w - 1);
+    const stepX = Math.max(1, ((ix1 - ix0) / 100) | 0);
+    const rowQ = new Float32Array(h);
+    for (let y = 0; y < h; y++) {
+      buf.length = 0;
+      for (let x = ix0; x <= ix1; x += stepX) buf.push(data[y * w + x]);
+      buf.sort((a, b) => a - b);
+      rowQ[y] = buf[buf.length >> 1];
+    }
+    const rq = gaussSmooth(rowQ, Math.max(1, h / 350));
+    const rs = Float32Array.from(rq).sort();
+    const bgY = rs[Math.floor(rs.length * 0.08)], hiY = rs[Math.floor(rs.length * 0.85)];
+    let y0 = 0, y1 = h - 1;
+    if (hiY - bgY >= 0.025) {
+      const thrY = bgY + (hiY - bgY) * 0.35;
+      let by0 = -1, by1 = -1, bLen = 0, cY = -1;
+      for (let y = 0; y < h; y++) {
+        if (rq[y] > thrY) { if (cY < 0) cY = y; }
+        else { if (cY >= 0 && y - cY > bLen) { bLen = y - cY; by0 = cY; by1 = y - 1; } cY = -1; }
+      }
+      if (cY >= 0 && h - cY > bLen) { bLen = h - cY; by0 = cY; by1 = h - 1; }
+      if (bLen >= h * 0.15) { y0 = by0; y1 = by1; }
+    }
+    return { x0, x1, y0, y1, hasL, hasR, hasT: y0 > h * 0.005, hasB: y1 < h * 0.985 };
+  }
+
   // ---------- auto crop: find region containing bands / wells ----------
   function autoCrop(img, bright) {
     const sm = signal(downsample(img, 700), bright);
@@ -297,6 +362,22 @@
       for (let y = 0; y < h; y++) colT[y] = tmp[y * w + x];
       const o = slide(slide(colT, r3, false), r3, true);
       for (let y = 0; y < h; y++) tmp[y * w + x] = Math.max(0, colT[y] - o[y]);
+    }
+    // when the gel slab sits on a contrasting tray, zero out the exterior and the narrow
+    // UV-refraction glare rim right on the cut edges of the slab (tilted/broken edges survive r3)
+    const slab = findGelSlab(sm);
+    if (slab) {
+      const sw = slab.x1 - slab.x0 + 1, sh = slab.y1 - slab.y0 + 1;
+      const mxL = slab.hasL ? Math.round(clamp(sw * 0.025, 2, w * 0.022)) : 0;
+      const mxR = slab.hasR ? Math.round(clamp(sw * 0.025, 2, w * 0.022)) : 0;
+      const myT = slab.hasT ? Math.round(clamp(sh * 0.015, 1, h * 0.015)) : 0;
+      const myB = slab.hasB ? Math.round(clamp(sh * 0.015, 1, h * 0.015)) : 0;
+      const ix0 = slab.x0 + mxL, ix1 = slab.x1 - mxR, iy0 = slab.y0 + myT, iy1 = slab.y1 - myB;
+      for (let y = 0; y < h; y++) {
+        if (y < iy0 || y > iy1) { tmp.fill(0, y * w, y * w + w); continue; }
+        for (let x = 0; x < ix0; x++) tmp[y * w + x] = 0;
+        for (let x = ix1 + 1; x < w; x++) tmp[y * w + x] = 0;
+      }
     }
     // soft maximum (mean of the top fraction) along a line; a lane with one bright band scores high,
     // faint wells, gel edges and isolated dust specks score low
@@ -369,11 +450,15 @@
     if (!yr) return FULL;
     let y0 = yr.s;
     const y1 = yr.e, span = y1 - y0 + 1;
-    // pass 2: columns restricted to the band rows (wells excluded) with a lower threshold, so lanes
-    // holding a single faint band are kept
+    // pass 2: columns restricted to the band rows (wells excluded) with a lower threshold and
+    // gentle saturation compression so faint smear lanes next to overexposed bands are kept
+    // without lifting empty-gel background or dust
     const colP2 = new Float32Array(w), cb2 = new Float32Array(span);
     for (let x = 0; x < w; x++) { for (let y = y0; y <= y1; y++) cb2[y - y0] = tmp[y * w + x]; colP2[x] = topMean(cb2, 0.015); }
-    const xr = xRange(colP2, 0.1) || xr1;
+    const colP2Max = Math.max(...colP2);
+    const c2Knee = clamp(colP2Max * 0.3, 0.02, 0.25);
+    const colP2Comp = colP2.map(v => v / (v + c2Knee));
+    const xr = xRange(colP2Comp, 0.16) || xRange(colP2, 0.1) || xr1;
     const laneW = xr.segs.map(r => r.e - r.s + 1).sort((a, b) => a - b)[xr.segs.length >> 1];
     // pad by roughly the inter-lane gap, so neighbouring empty wells are not pulled in
     const gaps = [];
@@ -406,7 +491,11 @@
     rect.w = Math.min(rect.w, img.w - rect.x); rect.h = Math.min(rect.h, img.h - rect.y);
     if (rect.w < img.w * 0.03 || rect.h < img.h * 0.05) return { x: 0, y: 0, w: img.w, h: img.h };
     // where things are, for the lane lattice (full-resolution pixels)
-    autoCrop.meta = { wellY: well != null ? well * f : null, bandTop: yr.s * f, bandBottom: yr.e * f, contentX0: xr.s * f, contentX1: xr.e * f };
+    autoCrop.meta = {
+      wellY: well != null ? well * f : null,
+      bandTop: yr.s * f, bandBottom: yr.e * f, contentX0: xr.s * f, contentX1: xr.e * f,
+      slab: slab ? { x0: slab.x0 * f, x1: Math.min(img.w - 1, slab.x1 * f), y0: slab.y0 * f, y1: Math.min(img.h - 1, slab.y1 * f), hasL: slab.hasL, hasR: slab.hasR, hasT: slab.hasT, hasB: slab.hasB } : null
+    };
     return rect;
   }
 
@@ -430,8 +519,9 @@
   }
 
   // returns lane centres (crop coordinates)
-  // Column profile of band "presence": per-row top-hat, compressed with sqrt so faint lanes and wells count
-  // (mean of the top ~3% of each column) so a lane with a single band counts as much as a full ladder
+  // Column profile of band "presence": per-row top-hat with gentle saturation compression
+  // d/(d+knee) and 3-row vertical smoothing so dust specks stay quiet, faint smears next to
+  // overexposed bands remain visible, and saturated flat tops do not tilt away from neighbours.
   function presenceProfile(sig) {
     const { w, h, data } = sig;
     const r = Math.max(3, Math.round(w / 12));
@@ -441,9 +531,26 @@
     for (let y = 0, j = 0; y < h; y += step, j++) {
       for (let x = 0; x < w; x++) row[x] = data[y * w + x];
       const b = slide(slide(row, r, false), r, true);
-      for (let x = 0; x < w; x++) th[x * nr + j] = Math.sqrt(Math.max(0, row[x] - b[x]));
+      for (let x = 0; x < w; x++) th[x * nr + j] = Math.max(0, row[x] - b[x]);
     }
-    const k = Math.max(2, Math.round(nr * 0.03)), p = new Float32Array(w);
+    // 3-row vertical box average suppresses 1-2 px dust specks while preserving bands & smears
+    let dMax = 0;
+    if (nr >= 5) {
+      for (let x = 0; x < w; x++) {
+        const off = x * nr;
+        let prev = th[off];
+        for (let j = 1; j < nr - 1; j++) {
+          const cur = th[off + j], avg = (prev + cur + th[off + j + 1]) / 3;
+          prev = cur; th[off + j] = avg;
+          if (avg > dMax) dMax = avg;
+        }
+      }
+    } else {
+      for (let i = 0; i < th.length; i++) if (th[i] > dMax) dMax = th[i];
+    }
+    const knee = clamp(dMax * 0.3, 0.02, 0.25);
+    for (let i = 0; i < th.length; i++) th[i] = th[i] / (th[i] + knee);
+    const k = Math.max(2, Math.round(nr * 0.04)), p = new Float32Array(w);
     for (let x = 0; x < w; x++) {
       const col = th.subarray(x * nr, x * nr + nr).sort();
       let s = 0;
@@ -469,7 +576,34 @@
     let mx = 0;
     for (let i = 0; i < w; i++) { q[i] = Math.max(0, q0[i] - bl[i]); mx = Math.max(mx, q[i]); }
     if (mx <= 0) return { centers: [], pitch: w / 10 };
-    const peaks = findPeaks(q, Math.max(3, w / 70), mx * 0.12);
+    let peaks = findPeaks(q, Math.max(3, w / 70), mx * 0.12);
+    // center flat-topped (saturated) peaks on their top plateau instead of its left edge, and
+    // measure each peak's half-prominence width so tiny dust specks / air bubbles on an empty
+    // gel cannot pollute the pitch vote (all real lanes share the comb's tooth width).
+    const maxShift = Math.max(2, Math.round(w / 20));
+    const maxHalf = Math.max(4, Math.round(w / 4));
+    peaks.forEach(pk => {
+      const topThr = pk.v - pk.prom * 0.15;
+      let tl = pk.i, tr = pk.i;
+      while (tl > 0 && pk.i - tl < maxShift && q[tl - 1] >= topThr) tl--;
+      while (tr < w - 1 && tr - pk.i < maxShift && q[tr + 1] >= topThr) tr++;
+      pk.i = Math.round((tl + tr) / 2);
+      const halfThr = pk.v - pk.prom * 0.5;
+      let hl = pk.i, hr = pk.i;
+      while (hl > 0 && pk.i - hl < maxHalf && q[hl - 1] >= halfThr) hl--;
+      while (hr < w - 1 && hr - pk.i < maxHalf && q[hr + 1] >= halfThr) hr++;
+      pk.fw = Math.max(1, hr - hl);
+      pk.area = pk.prom * pk.fw;
+    });
+    if (peaks.length >= 3) {
+      const byArea = peaks.slice().sort((a, b) => b.area - a.area);
+      const maxArea = byArea[0].area;
+      const topW = byArea.filter(p => p.area >= maxArea * 0.25).slice(0, 6).map(p => p.fw).sort((a, b) => a - b);
+      const refW = Math.min(topW[topW.length >> 1] || 1, w * 0.10);
+      const minFw = refW * 0.32;
+      const clean = peaks.filter(p => p.fw >= minFw);
+      if (clean.length >= 2) peaks = clean;
+    }
     let xs = peaks.map(k => k.i);
     if (xs.length < 2) return { centers: xs, pitch: w / 10 };
 
@@ -484,8 +618,8 @@
       let s = 0;
       for (const g of gaps) {
         const k = Math.max(1, Math.round(g / p)), err = Math.abs(g - k * p) / p;
-        s += Math.exp(-((err / 0.22) ** 2)) - 0.5 * (k - 1);
-        if (g < 0.6 * p) s -= 1;
+        s += Math.exp(-((err / 0.22) ** 2)) - 0.35 * (k - 1);
+        if (g < 0.65 * p) s -= 1;
       }
       if (s > bestS + 1e-9 || (Math.abs(s - bestS) < 1e-9 && p > pitch)) { bestS = s; pitch = p; }
     }
@@ -563,18 +697,29 @@
    * band region reads as one continuous plateau, and the row of wells often falls inside this slab.
    * Returns a pitch in image pixels, or 0 when there is no usable lane structure. */
   function measurePitch(img, bright, crop) {
-    const bx = Math.round(img.w * 0.01);
+    const sig = signal(img, bright);
+    const slab = findGelSlab(sig);
+    let x0 = Math.round(img.w * 0.01), x1 = img.w - 1 - x0;
+    let yMin = 0;
+    if (slab) {
+      const sw = slab.x1 - slab.x0 + 1, sh = slab.y1 - slab.y0 + 1;
+      const mxL = slab.hasL ? Math.round(clamp(sw * 0.025, 2, img.w * 0.022)) : 0;
+      const mxR = slab.hasR ? Math.round(clamp(sw * 0.025, 2, img.w * 0.022)) : 0;
+      x0 = clamp(slab.x0 + mxL, 0, img.w - 1);
+      x1 = clamp(slab.x1 - mxR, x0, img.w - 1);
+      if (slab.hasT) yMin = clamp(slab.y0 + Math.round(clamp(sh * 0.015, 1, img.h * 0.015)), 0, img.h - 1);
+    }
     const h = Math.max(24, Math.round(crop.h * 0.28));
-    const y = clamp(Math.round(crop.y), 0, Math.max(0, img.h - h));
-    if (h < 24 || img.w - 2 * bx < 32) return 0;
-    const top = cropImg(img, { x: bx, y, w: img.w - 2 * bx, h });
+    const y = clamp(Math.max(Math.round(crop.y), yMin), 0, Math.max(0, img.h - h));
+    if (h < 24 || x1 - x0 + 1 < 32) return 0;
+    const top = cropImg(img, { x: x0, y, w: x1 - x0 + 1, h });
     const r = detectLanes(top, bright);
     if (r.centers.length < 2 || !(r.votedPitch > 0)) return 0;
     const q = r.profile, mx = r.profileMax;
-    let x0 = 0, x1 = q.length - 1;
-    while (x0 < q.length - 1 && q[x0] < mx * 0.15) x0++;
-    while (x1 > x0 && q[x1] < mx * 0.15) x1--;
-    return refinePitch(q, mx, r.votedPitch, x0, x1) || r.votedPitch;
+    let px0 = 0, px1 = q.length - 1;
+    while (px0 < q.length - 1 && q[px0] < mx * 0.15) px0++;
+    while (px1 > px0 && q[px1] < mx * 0.15) px1--;
+    return refinePitch(q, mx, r.votedPitch, px0, px1) || r.votedPitch;
   }
 
   /* Was the lane pitch read off the band region a whole multiple of the real one? That happens when
@@ -595,10 +740,34 @@
    * Evidence per lattice position = well signal (row of wells) or band signal; positions without
    * either (gel edges, glare) are trimmed, real wells beyond the detected range are added. */
   function detectLaneLattice(img, bright, crop, meta, pitchHint) {
-    const bx = Math.round(img.w * 0.01);
-    const strip = cropImg(img, { x: bx, y: crop.y, w: img.w - 2 * bx, h: crop.h });
-    // the pitch is measured inside the crop (where the user framed the gel); across the whole width
-    // the profile also carries background and stray marks, which can skew a pitch vote
+    const sig = signal(img, bright);
+    const slab = findGelSlab(sig);
+    let bx = Math.round(img.w * 0.01), stripR = img.w - 1 - bx;
+    if (slab) {
+      const sw = slab.x1 - slab.x0 + 1;
+      const mxL = slab.hasL ? Math.round(clamp(sw * 0.025, 2, img.w * 0.022)) : 0;
+      const mxR = slab.hasR ? Math.round(clamp(sw * 0.025, 2, img.w * 0.022)) : 0;
+      bx = clamp(slab.x0 + mxL, 0, img.w - 1);
+      stripR = clamp(slab.x1 - mxR, bx + 16, img.w - 1);
+    }
+    // Measure band-region lane positions strictly below the well row: empty wells often have
+    // two bright vertical walls spaced ~P/2 apart that otherwise pollute the band profile and
+    // pull the pitch vote to half the true pitch (empty wells are added back below via wellNcc).
+    let stripY = crop.y;
+    if (crop.h > 100) {
+      if (meta && meta.wellY != null && meta.bandTop > meta.wellY) {
+        const belowWells = Math.round(meta.wellY + Math.max(8, (meta.bandTop - meta.wellY) * 0.45));
+        if (belowWells > stripY && belowWells < crop.y + crop.h * 0.45) stripY = belowWells;
+      } else if (slab) {
+        const sh = slab.y1 - slab.y0 + 1;
+        if (crop.y <= slab.y0 + sh * 0.08) {
+          const skip = Math.round(Math.min(crop.h * 0.14, sh * 0.12));
+          if (crop.y + skip < crop.y + crop.h * 0.45) stripY = crop.y + skip;
+        }
+      }
+    }
+    const stripH = Math.max(24, Math.round(crop.y + crop.h - stripY));
+    const strip = cropImg(img, { x: bx, y: stripY, w: stripR - bx + 1, h: stripH });
     const L = detectLanes(strip, bright, pitchHint);
     if (L.centers.length < 2) return null;
     const P = L.pitch, q = L.profile, W = strip.w;
@@ -622,10 +791,10 @@
       let s = 0; for (let x = a; x <= b; x++) s += q[x];
       return wide(q, c) ? s / (b - a + 1) : 0;
     };
-    const sig = signal(img, bright);
-    // gel slab: left/right boundary = strongest opposite-signed steps of the column median over band rows
-    let slabL = 0, slabR = img.w - 1;
-    {
+    // gel slab: prefer direct slab boundary when present; otherwise fall back to strongest
+    // opposite-signed steps of the column median over band rows
+    let slabL = slab && slab.hasL ? slab.x0 : 0, slabR = slab && slab.hasR ? slab.x1 : img.w - 1;
+    if (!slab || (!slab.hasL && !slab.hasR)) {
       const ys0 = clamp(Math.round(crop.y), 0, img.h - 1), ys1 = clamp(Math.round(crop.y + crop.h), 0, img.h - 1);
       const stepY = Math.max(1, ((ys1 - ys0) / 120) | 0), col = [];
       const m = new Float32Array(img.w);
@@ -639,11 +808,7 @@
       const absg = Array.from(g, Math.abs).sort((a, b) => a - b), med = absg[absg.length >> 1] || 1e-9;
       const cL = L.centers[0] + bx, cR = L.centers[L.centers.length - 1] + bx;
       let bL = -1, vL = 0, bR = -1, vR = 0;
-      // A loaded lane column is itself a strong step (its bands lift the column median). Skip the
-      // detected lane columns when looking for the slab edge, otherwise an outer marker lane would
-      // be mistaken for the edge and then trimmed away by the margin below.
       const onLane = x => L.centers.some(c => Math.abs(c + bx - x) < P * 0.45);
-      // left edge: rising step left of the lanes; right edge: falling step right of them
       for (let x = 1; x < cL + P * 0.6 && x < img.w - 1; x++) if (!onLane(x) && g[x] > vL) { vL = g[x]; bL = x; }
       for (let x = Math.max(1, Math.round(cR - P * 0.6)); x < img.w - 1; x++) if (!onLane(x) && -g[x] > vR) { vR = -g[x]; bR = x; }
       if (bL >= 0 && vL > med * 6) slabL = bL;
@@ -686,13 +851,13 @@
     for (let k = -40; k <= 80; k++) { const c = O + k * P; if (c > P * 0.4 && c < img.w - P * 0.4 && inSlab(c)) all.push(c); }
     const snap = c => { const j = L.centers.findIndex(x => Math.abs(x + bx - c) < P * 0.3); return j >= 0 ? L.centers[j] + bx : c; };
     const pos = all.map(snap);
-    const loadedIdx = pos.map((c, i) => (bandAt(c - bx) > bandRefAll * 0.3 ? i : -1)).filter(i => i >= 0);
+    const loadedIdx = pos.map((c, i) => (bandAt(c - bx) > bandRefAll * 0.22 ? i : -1)).filter(i => i >= 0);
     let cs;
     if (!loadedIdx.length) cs = L.centers.map(c => c + bx).filter(inSlab);
     else {
       let lo = loadedIdx[0], hi = loadedIdx[loadedIdx.length - 1];
       // empty wells look a bit different from loaded ones, so the bar is low; a flat gel gives ~0
-      const ok = i => bandAt(pos[i] - bx) > bandRefAll * 0.3 || wellNcc(pos[i]) >= 0.25;
+      const ok = i => bandAt(pos[i] - bx) > bandRefAll * 0.22 || wellNcc(pos[i]) >= 0.25;
       while (lo - 1 >= 0 && ok(lo - 1)) lo--;
       while (hi + 1 < pos.length && ok(hi + 1)) hi++;
       cs = pos.slice(lo, hi + 1);
@@ -700,7 +865,7 @@
     detectLaneLattice.debug = { slabL, slabR, pos: pos.map(c => `${Math.round(c)}:b${(bandAt(c - bx) / bandRefAll).toFixed(2)}/w${wellNcc(c).toFixed(2)}`) };
     if (!cs.length) return null;
     const bandRef = bandRefAll;
-    const withBand = cs.filter(c => bandAt(c - bx) > bandRef * 0.3);
+    const withBand = cs.filter(c => bandAt(c - bx) > bandRef * 0.22);
     // lane half-width from the band profile of loaded lanes (width at half height)
     const halves = [];
     withBand.forEach(cAbs => {
@@ -713,7 +878,20 @@
     });
     halves.sort((a, b) => a - b);
     const halfW = halves.length ? clamp(halves[halves.length >> 1] * 0.8, P * 0.15, P * 0.4) : P * 0.3;
-    return { centers: cs.map(c => Math.round(c * 10) / 10), pitch: P, halfW, loaded: withBand };
+    // measure how deeply adjacent loaded lanes are separated by valleys in the band profile:
+    // on a well-separated gel, midpoints are dark valleys (low ratio); on a merged crowded gel
+    // whose pitch doubled, midpoints sit on top of the skipped lanes (high ratio).
+    let midSum = 0, midCnt = 0;
+    for (let i = 1; i < withBand.length; i++) {
+      if (withBand[i] - withBand[i - 1] > P * 1.4) continue;
+      const a = clamp(Math.round(withBand[i - 1] - bx), 0, W - 1);
+      const b = clamp(Math.round(withBand[i] - bx), 0, W - 1);
+      const m = (a + b) >> 1;
+      const ref = Math.min(q[a], q[b]);
+      if (ref > 0) { midSum += q[m] / ref; midCnt++; }
+    }
+    const midRatio = midCnt ? midSum / midCnt : 1;
+    return { centers: cs.map(c => Math.round(c * 10) / 10), pitch: P, halfW, loaded: withBand, midRatio };
   }
 
   function evenLanes(n, w, first, last) {
@@ -742,11 +920,14 @@
     // protein bands are broad: merge ripples closer than a band width, and ignore very faint ones
     const broad = mode === 'protein';
     const sm = gaussSmooth(profile, Math.max(0.8, h / (broad ? 260 : 400)));
-    const b = baseline(sm, Math.round(h / 12));
+    // Use a wide background baseline so dense 50/100 bp ladder clusters are not subtracted out
+    // when valleys between adjacent bands stay above the gel slab baseline.
+    const b = baseline(sm, Math.max(10, Math.round(h / (broad ? 4 : 3))));
     const q = new Float32Array(h);
     let mx = 0;
     for (let i = 0; i < h; i++) { q[i] = Math.max(0, sm[i] - b[i]); mx = Math.max(mx, q[i]); }
-    return findPeaks(q, Math.max(2, h / (broad ? 100 : 150)), mx * (broad ? 0.05 : 0.03)).map(k => ({ y: k.i, v: k.prom }));
+    return findPeaks(q, Math.max(2, h / (broad ? 100 : 220)), mx * (broad ? 0.05 : 0.025))
+      .map(k => ({ y: k.i, v: k.prom, sig: q[k.i] }));
   }
 
   // ---------- ladder matching ----------
@@ -754,17 +935,23 @@
   // Lane input: {peaks:[{y,v}], sizes:[bp, descending], anchors:[{k, y}] (user-placed bands)}
   function prepLane(L) {
     const vmax = Math.max(0, ...L.peaks.map(p => p.v));
-    // weak peaks (well edges, dust, smear ripples) are not ladder bands
-    const P = L.peaks.filter(p => p.v >= vmax * 0.12).sort((a, b) => b.v - a.v).slice(0, 32).sort((a, b) => a.y - b.y);
-    // band thickness: width at half height of each peak on the lane profile. Protein bands are broad
-    // (often most of the lane), DNA bands are thin lines — the main signal for telling the two apart.
+    const smax = Math.max(0, ...L.peaks.map(p => p.sig || p.v));
+    // Weak noise peaks are excluded; peaks inside a dense ladder cluster can have smaller
+    // valley-to-peak prominence while sitting high above the true gel background.
+    const P = L.peaks.filter(p => p.v >= vmax * 0.12 || (p.sig != null && p.v >= vmax * 0.025 && p.sig >= smax * 0.30))
+      .sort((a, b) => b.v - a.v).slice(0, 32).sort((a, b) => a.y - b.y);
+    // band thickness: width at half height above the gel-slab baseline (using baseline-subtracted
+    // signal p.sig avoids walking across the whole gel when UV gel fluorescence is non-zero, while
+    // preserving broad overlapping bands on crowded protein lysate lanes).
     const pr = L.profile;
     const ws = P.map(p => {
       if (!pr || pr.length < 8) return null;
-      const v = pr[Math.round(p.y)] || 0, half = v / 2;
-      let l = Math.round(p.y), r = Math.round(p.y), lim = Math.max(8, pr.length / 6);
-      while (l > 0 && pr[l - 1] > half && Math.round(p.y) - l < lim) l--;
-      while (r < pr.length - 1 && pr[r + 1] > half && r - Math.round(p.y) < lim) r++;
+      const yi = clamp(Math.round(p.y), 0, pr.length - 1);
+      const v = pr[yi] || 0, sig = p.sig > 0 ? p.sig : p.v;
+      const half = sig > 0 ? v - sig / 2 : v / 2;
+      let l = yi, r = yi, lim = Math.max(8, pr.length / 6);
+      while (l > 0 && pr[l - 1] > half && yi - l < lim) l--;
+      while (r < pr.length - 1 && pr[r + 1] > half && r - yi < lim) r++;
       return r - l;
     }).filter(w => w != null && w > 0);
     ws.sort((a, b) => a - b);
@@ -835,16 +1022,24 @@
   // candidate linear models from one lane (RANSAC over peak/size pairs), best first
   function ransacModels(D, h, keep, mode) {
     const { ys, X, n, anchors } = D;
-    const cands = [];
-    const tryModel = (y1, x1, y2, x2) => {
+    const cands = [], forced = [];
+    const tryModel = (y1, x1, y2, x2, force) => {
       if (x1 === x2) return;
       const b = (y1 - y2) / (x1 - x2);
       if (b >= 0) return;
       const m = { a: y1 - b * x1, b, c: 0 };
       const r = assign(m, D, h, 0.4, mode);
-      cands.push({ m, s: r.inl - 0.3 * r.err });
+      // When 2+ manual anchors exist, penalise candidates that drift away from any anchor so
+      // the user-pinned endpoints are never crowded out of the top candidates.
+      const miss = anchors.length >= 2 ? anchors.reduce((a, an) => a + Math.abs(predict(m, X[an.k]) - an.y) / Math.max(1, h), 0) : 0;
+      const entry = { m, s: r.inl - 0.3 * r.err - 2.5 * miss };
+      cands.push(entry);
+      if (force) forced.push(m);
     };
-    if (anchors.length >= 2) tryModel(anchors[0].y, X[anchors[0].k], anchors[1].y, X[anchors[1].k]);
+    if (anchors.length >= 2) {
+      for (let a = 0; a < anchors.length; a++) for (let b = a + 1; b < anchors.length; b++)
+        tryModel(anchors[a].y, X[anchors[a].k], anchors[b].y, X[anchors[b].k], true);
+    }
     if (anchors.length) {
       for (const an of anchors) for (let i = 0; i < ys.length; i++) for (let q = 0; q < n; q++) if (q !== an.k) tryModel(an.y, X[an.k], ys[i], X[q]);
     } else {
@@ -853,6 +1048,7 @@
     }
     cands.sort((a, b) => b.s - a.s);
     const out = [];
+    for (const m of forced) if (out.every(o => Math.abs(o.a - m.a) > 2 || Math.abs(o.b - m.b) > 0.5)) out.push(m);
     for (const c of cands) {
       if (out.length >= (keep || 20)) break;
       if (out.every(o => Math.abs(o.a - c.m.a) > 2 || Math.abs(o.b - c.m.b) > 0.5)) out.push(c.m);
@@ -1043,12 +1239,20 @@
   function finalize(m, D, h, chain, ref, mode) {
     const res = (chain && chainAssign(m, D, h, ref, mode)) || assign(m, D, h, modeTol(mode).assTol, mode).res;
     if (chain && mode === 'protein') recoverWeakBands(res, D, h);
-    const inRange = res.filter(r => r.y >= -2 && r.y <= h + 2).length;
+    const inRange = res.filter(r => r.y >= -2 && r.y <= h + 2);
     const nm = res.filter(r => r.matched).length;
+    const na = res.filter(r => r.anchored).length;
+    // Bands packed within the resolving gap of a matched/anchored band (e.g. compressed high-MW
+    // bands at the top of a gel) physically coalesce into one peak and should not penalise long ladders.
+    const mergeGap = Math.max(4, h * (mode === 'protein' ? 0.032 : 0.022));
+    const hits = inRange.filter(r => r.matched || r.anchored);
+    const merged = inRange.filter(r => !r.matched && !r.anchored && hits.some(t => Math.abs(t.y - r.y) <= mergeGap)).length;
+    const effInRange = Math.max(hits.length, inRange.length - Math.min(merged, Math.floor(inRange.length * 0.45)));
     let mono = true;
     for (let k = 1; k < res.length; k++) if (res[k].y <= res[k - 1].y) mono = false;
-    res.score = mono ? (nm + res.filter(r => r.anchored).length) / Math.max(D.ys.length, inRange, 1) : 0;
+    res.score = mono ? (nm + na) / Math.max(D.ys.length, effInRange, 1) : 0;
     res.matchedCount = nm;
+    res.mergedCount = merged;
     return res;
   }
 
@@ -1125,14 +1329,31 @@
       acc.forEach(a => cands.forEach(c => out.push(a.concat([c]))));
       return out;
     }, [[]]);
-    let best = null, bestObj = -Infinity;
+    const tried = [];
     for (const combo of combos) {
       const r = combo.length === 1 ? null : matchMulti(combo.map((c, i) => ({ peaks: peaksList[i], sizes: c.sizes, models: c.models })), h, mode);
       const s = r ? r.score : combo[0].score;
-      const obj = s + combo.reduce((a, c) => a + bonus(c.id), 0) / combo.length;
+      const avgBonus = combo.reduce((a, c) => a + bonus(c.id), 0) / combo.length;
+      const obj = s + avgBonus;
       if (jointLadders.trace) jointLadders.trace.push([combo.map(c => c.id).join('+'), +s.toFixed(3)]);
-      if (obj > bestObj) { bestObj = obj; best = combo.map((c, i) => ({ id: c.id, score: r ? r[i].score : c.score })); best.score = s; }
+      tried.push({ combo, r, s, obj, avgBonus });
     }
+    tried.sort((a, b) => b.obj - a.obj);
+    let pick = tried[0];
+    if (peaksList.length > 1 && tried.length > 1 && matchMulti.fast) {
+      matchMulti.fast = false;
+      try {
+        let bestFullObj = -Infinity;
+        for (const t of tried.slice(0, 3)) {
+          const fullR = matchMulti(t.combo.map((c, i) => ({ peaks: peaksList[i], sizes: c.sizes, models: c.models })), h, mode);
+          const fullObj = fullR.score + t.avgBonus;
+          if (fullObj > bestFullObj) { bestFullObj = fullObj; pick = { combo: t.combo, r: fullR, s: fullR.score, obj: fullObj }; }
+        }
+      } finally { matchMulti.fast = true; }
+    }
+    if (!pick) return null;
+    const best = pick.combo.map((c, i) => ({ id: c.id, score: pick.r ? pick.r[i].score : c.score }));
+    best.score = pick.s;
     return best;
   }
 
@@ -1295,7 +1516,7 @@
      * handful of products; a protein gel of lysates has band-rich lanes all the way across. This
      * does not depend on the lane pitch being right, so it still holds on a crowded gel. */
     if (input.richLanes != null && input.laneCount >= 3) {
-      if (input.richLanes >= 3) add(1.1, 'richLanes', { n: input.richLanes });
+      if (input.richLanes >= 3 && input.richLanes >= input.laneCount * 0.45) add(1.1, 'richLanes', { n: input.richLanes });
       else if (input.richLanes <= 1) add(-0.3, 'fewRichLanes', { n: input.richLanes });
     }
 
@@ -1315,7 +1536,7 @@
         const k = sxx ? sxy / sxx : 0;
         const resid = pts.reduce((a, p) => a + Math.abs(p[1] - (sy + k * (p[0] - sx))), 0) / n;
         const rel = resid / (input.h || 1000);
-        if (rel > 0.018) add(0.9, 'curve', { pct: Math.round(rel * 1000) / 10 });
+        if (rel > 0.025) add(0.9, 'curve', { pct: Math.round(rel * 1000) / 10 });
         else if (rel < 0.01) add(-0.7, 'linear', { pct: Math.round(rel * 1000) / 10 });
       }
     }

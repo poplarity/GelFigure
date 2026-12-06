@@ -69,15 +69,22 @@
       const scale = dpi / 72;
       const img = new Image();
       const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = Math.round(wPt * scale); c.height = Math.round(hPt * scale);
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        resolve(c);
+      img.onload = async () => {
+        try {
+          if (typeof img.decode === 'function') await img.decode().catch(() => {});
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(wPt * scale)); c.height = Math.max(1, Math.round(hPt * scale));
+          const ctx = c.getContext('2d');
+          if (!ctx) throw new Error(G.L('浏览器无法分配导出画布，请降低分辨率后重试', 'Could not allocate export canvas; try a lower DPI'));
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve(c);
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
       };
       img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(G.L('SVG 栅格化失败', 'Could not rasterise the SVG'))); };
       img.src = url;
@@ -100,6 +107,7 @@
   async function exportPNG(svg, wPt, hPt, dpi, name, S) {
     const c = await svgToCanvas(svg, wPt, hPt, dpi);
     const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    if (!blob) throw new Error(G.L('导出图片分辨率过大，浏览器无法生成 PNG，请改用 300 dpi 或减小图宽后重试', 'Image is too large for this browser to encode as PNG; try 300 dpi or a narrower figure width'));
     download(await pngDecorate(blob, dpi, S ? { Software: 'GelFigure ' + G.App.VERSION, Description: summaryText(S) } : {}), name);
   }
 

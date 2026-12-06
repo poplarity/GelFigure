@@ -185,7 +185,8 @@
   // an open popover is built in the old language: finish it first
   $('btnLang').onclick = () => { if (G.FigEdit) G.FigEdit.closePop(); G.I18N.set(G.I18N.lang === 'en' ? 'zh' : 'en'); };
   G.I18N.onChange(() => {
-    renderFavs(); renderExposures(); ladderStatus();
+    renderFavs(); renderExposures(); ladderStatus(); renderPresetCard();
+    if (!$('presetDlg').classList.contains('hidden')) renderPresetLadders();
     if (S()) App.emit('change');
     else offerDraft();
   });
@@ -527,17 +528,18 @@
     dialog.addEventListener('click',e=>{if(e.target===dialog)closeDialog();});
   }
   function closeMarkerLibrary(restore=true){
-    $('markerLibDlg').classList.add('hidden');libraryState=null;libraryMarkers=[];
+    $('markerLibDlg').classList.add('hidden');libraryState=null;libraryMarkers=[];$('favApplyBar')?.classList.add('hidden');
     if(restore){const target=libraryFocus?.isConnected&&libraryFocus.getClientRects().length?libraryFocus:$('btnMarkerLib');target.focus({preventScroll:true});}libraryFocus=null;
   }
-  function openMarkerLibrary(mi=null,anchor){
+  function openMarkerLibrary(mi=null,anchor,tab=null){
     const trigger=anchor||document.activeElement;
     flushPending();libraryState=S();libraryMarkers=S()?.markers.slice()||[];libraryFocus=trigger;
     $('customApplyTarget').innerHTML=`<option value="">${L('仅保存到库，不改变当前图','Library only — keep the figure unchanged')}</option>`+libraryMarkers.map((m,i)=>`<option value="${i}">${L('泳道','Lane')} ${m.lane+1} · ${esc(G.Ladders.get(m.ladderId)?.name||m.ladderId)}</option>`).join('');
     $('customApplyTarget').value=mi!=null&&libraryMarkers[mi]?String(mi):'';
     $('btnSaveLadder').textContent=mi!=null&&libraryMarkers[mi]?L(`保存并用于泳道 ${libraryMarkers[mi].lane+1}`,`Save and use in lane ${libraryMarkers[mi].lane+1}`):L('保存到库','Save to library');
-    $('customLadderAdv').open=mi!=null;renderFavs();$('markerLibDlg').classList.remove('hidden');
-    (mi!=null?$('customName'):$('btnMarkerLibClose')).focus({preventScroll:true});
+    $('customLadderAdv').open=mi!=null||tab==='custom';if(tab==='fav')$('favAdv').open=true;$('favApplyBar')?.classList.add('hidden');
+    renderFavs();$('markerLibDlg').classList.remove('hidden');
+    (mi!=null||tab==='custom'?$('customName'):tab==='fav'?($('favList').querySelector('[data-fav]')||$('btnMarkerLibClose')):$('btnMarkerLibClose')).focus({preventScroll:true});
   }
   $('customSizes').addEventListener('input', customParse);
   $('btnSaveLadder').onclick = async () => {
@@ -560,6 +562,17 @@
   };
   $('customApplyTarget').onchange=()=>{const v=$('customApplyTarget').value,m=v!==''?libraryMarkers[+v]:null;$('btnSaveLadder').textContent=m?L(`保存并用于泳道 ${m.lane+1}`,`Save and use in lane ${m.lane+1}`):L('保存到库','Save to library');};
   $('btnMarkerLib').onclick=()=>openMarkerLibrary();
+  $('btnCustomLadder').onclick=()=>openMarkerLibrary(null,$('btnCustomLadder'),'custom');
+  $('btnFavManage').onclick=()=>openMarkerLibrary(null,$('btnFavManage'),'fav');
+  function redetectWithFavs(){
+    if(!S())return;
+    App.detectMarkersInCrop(true);App.commit();
+    const n=S().markers.length;
+    toast(n?L(`已按常用/星标优先重新识别：找到 ${n} 个 Marker 泳道`, `Re-detected with favourites first: found ${n} marker lane${n>1?'s':''}`)
+      :L('未找到明显 Marker 泳道，请点“点选 Marker 泳道”手动指定', 'No clear marker lane found; use Pick a marker lane'));
+  }
+  $('btnRedetectFav').onclick=redetectWithFavs;
+  $('btnFavApplyRedetect').onclick=()=>{closeMarkerLibrary(false);redetectWithFavs();};
   $('btnMarkerLibClose').onclick=()=>closeMarkerLibrary();
   $('btnMarkerLibDone').onclick=()=>closeMarkerLibrary();
   bindMarkerDialog($('markerLibDlg'),closeMarkerLibrary);
@@ -583,7 +596,7 @@
   }
   let ladderRefresh=0;
   window.addEventListener('gelfigure-ladders',()=>{
-    ladderStatus();cancelAnimationFrame(ladderRefresh);ladderRefresh=requestAnimationFrame(()=>{renderFavs();if(S()&&!$('markerList').contains(document.activeElement))renderMarkers();});
+    ladderStatus();cancelAnimationFrame(ladderRefresh);ladderRefresh=requestAnimationFrame(()=>{renderFavs();renderPresetCard();if(!$('presetDlg').classList.contains('hidden'))renderPresetLadders();if(S()&&!$('markerList').contains(document.activeElement))renderMarkers();});
   });
   ladderStatus();
   /* favourites: biased first in auto-detection, listed first in menus */
@@ -593,21 +606,38 @@
     toast(e.target.checked ? L('之后的自动识别只在常用型号中挑选（不吻合时回退全库）', 'Detection now picks from favourites only (falls back to all ladders if none fits)')
       : L('自动识别在全部型号中挑选（常用型号略优先）', 'Detection picks from all ladders (favourites slightly preferred)'));
   });
+  function renderFavSummary() {
+    const kind = App.gelKind(), mine = G.Ladders.favoritesOf(kind);
+    const txt = $('markerFavText'), btn = $('btnRedetectFav');
+    if (txt) {
+      if (mine.length) {
+        const names = mine.slice(0, 2).map(l => l.name.replace(/\s*\([^)]*\)$/, '')).join(L('、', ', '));
+        const more = mine.length > 2 ? L(` 等 ${mine.length} 个`, ` +${mine.length - 2}`) : '';
+        txt.innerHTML = `<b>★ ${L('常用优先识别', 'Starred priority')}：</b>${esc(names + more)}`;
+      } else {
+        txt.textContent = L('☆ 未星标常用型号：星标后将优先按它识别 Marker 泳道', '☆ No starred ladder yet — star yours to prioritise its lanes');
+      }
+    }
+    if (btn) btn.classList.toggle('hidden', !(S() && mine.length));
+  }
   function renderFavs() {
     const kind = App.gelKind();
     const mine = G.Ladders.favoritesOf(kind);
-    $('favNote').textContent = mine.length ? L(`已选 ${mine.length} 个`, `${mine.length} chosen`) : L('未设置', 'none');
+    $('favNote').textContent = mine.length ? L(`已星标 ${mine.length} 个`, `${mine.length} starred`) : L('未设置', 'none');
+    renderFavSummary();
     // a plain tick list: a half-lit star gave no way to tell which ladders were actually chosen
     let lastVendor = null;
     $('favList').innerHTML = G.Ladders.ordered(kind).map(l => {
       const on = G.Ladders.isFavorite(l.id);
       // vendor headings among the unticked ones: the protein list alone has dozens of entries
       const v = on ? '★' : (l.custom ? L('自定义', 'Custom') : l.name.split(' ')[0]);
-      const head = v !== lastVendor ? `<div class="fav-head">${esc(v === '★' ? L('★ 已勾选', '★ Ticked') : v)}</div>` : '';
+      const head = v !== lastVendor ? `<div class="fav-head">${esc(v === '★' ? L('★ 已星标（优先识别）', '★ Starred (prioritised)') : v)}</div>` : '';
       lastVendor = v;
       return head + `<label class="item fav-row${on ? ' on' : ''}"><input type="checkbox" data-fav="${l.id}"${on ? ' checked' : ''}><span class="fav-name">${esc(l.name)}</span></label>`;
     }).join('');
-    $('favList').querySelectorAll('[data-fav]').forEach(b => b.onchange = () => { G.Ladders.toggleFavorite(b.dataset.fav); renderFavs(); if (S()) renderMarkers(); });
+    $('favList').querySelectorAll('[data-fav]').forEach(b => b.onchange = () => {
+      G.Ladders.toggleFavorite(b.dataset.fav); renderFavs(); if (S()) { renderMarkers(); $('favApplyBar')?.classList.remove('hidden'); }
+    });
     const custom = G.Ladders.all(kind).filter(l => l.custom);
     $('customList').innerHTML = custom.map(l => `<div class="item"><span style="flex:1">${esc(l.name)} <span class="h3-note">${L(`${l.sizes.length} 条`, `${l.sizes.length} bands`)}</span></span><button class="x" data-cdel="${l.id}" title="${L('删除', 'Delete')}">×</button></div>`).join('');
     $('customList').querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => {
@@ -618,6 +648,314 @@
     });
   }
   renderFavs();
+
+  /* ---------- lab preset onboarding & persistent preferences ---------- */
+  let presetKind = 'dna', presetFocus = null, presetBands = [];
+  const PRESET_PALETTE = {
+    dna: [15000, 10000, 8000, 6000, 5000, 4000, 3000, 2500, 2000, 1500, 1200, 1000, 900, 800, 750, 700, 600, 500, 400, 300, 250, 200, 100, 50],
+    protein: [250, 180, 170, 150, 130, 100, 95, 75, 70, 55, 50, 43, 40, 37, 35, 25, 20, 15, 10]
+  };
+  const fmtPresetBand = (v, kind) => kind === 'protein' ? `${v}` : (v >= 10000 ? `${v / 1000}k` : `${v}`);
+  function setPresetBands(arr, syncInput = true) {
+    presetBands = [...new Set((arr || []).map(Number).filter(v => Number.isFinite(v) && v > 0))].sort((a, b) => b - a);
+    if (syncInput) $('presetCustomSizes').value = presetBands.join(', ');
+    renderPresetBuilder();
+  }
+  function renderPresetMiniDiagram() {
+    const box = $('presetMiniDiagram'); if (!box) return;
+    if (!presetBands.length) {
+      box.innerHTML = `<span class="hint" style="margin:0;text-align:center">${L('点选条带<br>实时预览', 'Tap bands<br>to preview')}</span>`;
+      return;
+    }
+    const unit = presetKind === 'protein' ? 'kDa' : 'bp';
+    const lo = Math.min(...presetBands), hi = Math.max(...presetBands);
+    const logLo = Math.log(Math.max(1, lo)), logHi = Math.log(Math.max(lo + 1, hi));
+    const span = Math.max(0.25, logHi - logLo);
+    const rows = presetBands.map((v, i) => {
+      const t = presetBands.length === 1 ? 0.5 : (logHi - Math.log(v)) / span;
+      const y = 10 + t * 92;
+      const showLbl = presetBands.length <= 9 || i === 0 || i === presetBands.length - 1 || i % 2 === 0;
+      return `<line x1="6" y1="${y.toFixed(1)}" x2="26" y2="${y.toFixed(1)}" stroke="#2f6feb" stroke-width="2" stroke-linecap="round"/>`
+        + (showLbl ? `<text x="30" y="${(y + 2.8).toFixed(1)}" font-size="7.5" fill="#334155">${esc(fmtPresetBand(v, presetKind))}</text>` : '');
+    }).join('');
+    box.innerHTML = `<svg viewBox="0 0 66 112" role="img" aria-label="${esc(unit)}"><rect x="3" y="4" width="26" height="104" rx="4" fill="#eef2f7" stroke="#d5dde8"/>${rows}</svg>`;
+  }
+  function renderPresetBuilder() {
+    const unit = presetKind === 'protein' ? 'kDa' : 'bp';
+    const pal = PRESET_PALETTE[presetKind] || PRESET_PALETTE.dna;
+    const active = new Set(presetBands);
+    $('presetBandPalette').innerHTML = pal.map(v => `<button type="button" class="preset-band-pill${active.has(v) ? ' on' : ''}" data-pband="${v}" aria-pressed="${active.has(v)}">${esc(fmtPresetBand(v, presetKind))}</button>`).join('');
+    $('presetBandPalette').querySelectorAll('[data-pband]').forEach(btn => btn.onclick = () => {
+      const v = +btn.dataset.pband;
+      setPresetBands(active.has(v) ? presetBands.filter(x => x !== v) : presetBands.concat([v]));
+    });
+    $('presetSelectedCount').textContent = presetBands.length
+      ? L(`已选 ${presetBands.length} 条带（${unit}，自动从大到小排序）`, `${presetBands.length} bands selected (${unit}, sorted largest first)`)
+      : L(`尚未选择条带（至少选 3 条，单位 ${unit}）`, `No bands yet (pick at least 3, in ${unit})`);
+    $('presetSelectedBands').innerHTML = presetBands.length
+      ? presetBands.map(v => `<span class="preset-chip">${esc(G.Ladders.fmt(v, unit + '-inline'))}<button type="button" data-pdelband="${v}" aria-label="${L('移除', 'Remove')} ${v}">×</button></span>`).join('')
+      : `<span class="preset-chips-empty">${L('点击上方常见数值按钮，或从上方下拉选一个相近型号来修改。', 'Tap common sizes above, or pick a similar model to tweak.')}</span>`;
+    $('presetSelectedBands').querySelectorAll('[data-pdelband]').forEach(btn => btn.onclick = () => {
+      setPresetBands(presetBands.filter(x => x !== +btn.dataset.pdelband));
+    });
+    const parseEl = $('presetCustomParse');
+    if (presetBands.length >= 3) { parseEl.classList.remove('warn-text'); parseEl.textContent = ''; }
+    renderPresetMiniDiagram();
+  }
+  function renderPresetBaseSelect() {
+    const sel = $('presetCopyBase'); if (!sel) return;
+    const list = G.Ladders.ordered(presetKind);
+    sel.innerHTML = `<option value="">${L('— 从空白点选 —', '— Start from scratch —')}</option>`
+      + list.map(l => `<option value="${esc(l.id)}">${esc(l.name)} (${l.sizes.length})</option>`).join('');
+  }
+  function forkLadderToCustom(id) {
+    const lad = G.Ladders.get(id); if (!lad) return;
+    $('presetCustomAdv').open = true;
+    $('presetCopyBase').value = id;
+    $('presetCustomName').value = lad.name.replace(/\s*\([^)]*\)$/, '') + L(' 自定义', ' custom');
+    setPresetBands(lad.sizes);
+    $('presetCustomAdv').scrollIntoView?.({ block: 'nearest' });
+    $('presetCustomName').focus({ preventScroll: true });
+    $('presetCustomName').select();
+  }
+  function addSinglePresetBand() {
+    const inp = $('presetSingleBand'), raw = inp.value.trim();
+    if (!raw) return;
+    try {
+      const r = G.Ladders.parseSizes(raw, presetKind);
+      setPresetBands(presetBands.concat(r.sizes));
+      inp.value = '';
+      $('presetCustomParse').classList.remove('warn-text');
+      $('presetCustomParse').textContent = '';
+    } catch (e) {
+      $('presetCustomParse').classList.add('warn-text');
+      $('presetCustomParse').textContent = e.message;
+    }
+  }
+  function presetCacheNote() {
+    const el = $('presetCacheStatus'); if (!el) return;
+    const prefOk = G.PrefStorage.available !== false, ladStatus = G.Ladders.cacheStatus;
+    if (!prefOk || ladStatus === 'memory') {
+      el.textContent = L('提示：当前浏览器禁止本地缓存，预设仅本次会话有效；可点“Marker 库管理 → 备份”保存自定义型号。',
+        'Note: browser storage is unavailable, so presets apply to this session only; back up custom ladders in Manage library.');
+      el.classList.add('warn-text');
+    } else {
+      el.textContent = L('预设与自定义 Marker 会缓存在本机浏览器中长久生效，以后每次导入图片自动按此识别和排版。',
+        'Presets and custom markers stay cached in this browser and are applied automatically on every future import.');
+      el.classList.remove('warn-text');
+    }
+  }
+  function renderPresetCard() {
+    const host = $('presetCard'); if (!host) return;
+    const p = App.prefs(), dnaFavs = G.Ladders.favoritesOf('dna'), protFavs = G.Ladders.favoritesOf('protein');
+    const allFavs = dnaFavs.concat(protFavs);
+    const configured = !!p.presetConfigured || allFavs.length > 0;
+    if (configured) {
+      const st = Object.assign(App.defaultStyle(), p.style || {});
+      const mkText = allFavs.length
+        ? allFavs.slice(0, 2).map(l => l.name.replace(/\s*\([^)]*\)$/, '')).join(L('、', ', ')) + (allFavs.length > 2 ? L(` 等 ${allFavs.length} 个`, ` +${allFavs.length - 2}`) : '')
+        : L('未指定常用 Marker', 'No starred marker');
+      const styleText = `${st.fontFamily || 'Arial'} · ${st.fontPt || 7}pt · ${st.dpi || 600} dpi`;
+      host.className = 'preset-card is-saved';
+      host.innerHTML = `<div class="preset-card-title">★ ${L('已启用实验室预设（自动生效）', 'Lab presets active')}</div>
+        <p>${esc(mkText)}<br>${esc(styleText)}</p>
+        <div class="preset-card-actions"><button type="button" class="btn sm ghost" id="btnStartPreset">${L('修改预设 / 添加自定义 Marker', 'Edit presets / custom marker')}</button></div>`;
+    } else if (p.presetDismissed) {
+      host.className = 'preset-card is-muted';
+      host.innerHTML = `<button type="button" class="btn sm ghost" id="btnStartPreset">★ ${L('设置实验室预设（常用 Marker 与默认风格）…', 'Set lab presets (markers & default style)…')}</button>`;
+    } else {
+      host.className = 'preset-card is-new';
+      host.innerHTML = `<div class="preset-card-title">★ ${L('首次使用？先设好常用 Marker 与绘图偏好', 'First time? Set your lab’s markers & style')}</div>
+        <p>${L('选好常用型号（没有可现场自定义）和字体/分辨率，缓存在本机长久生效；以后每次导图自动按你的预设识别和标注。', 'Pick or add your lab’s markers and figure defaults once — cached locally so every new gel is detected and styled automatically.')}</p>
+        <div class="preset-card-actions">
+          <button type="button" class="btn sm primary" id="btnStartPreset">${L('立即设置预设', 'Set lab presets')}</button>
+          <button type="button" class="btn sm ghost" id="btnDismissPreset">${L('先直接试用', 'Skip for now')}</button>
+        </div>`;
+    }
+    const openBtn = $('btnStartPreset');
+    if (openBtn) openBtn.onclick = () => openPresetDialog(openBtn);
+    const skipBtn = $('btnDismissPreset');
+    if (skipBtn) skipBtn.onclick = () => { App.setPref('presetDismissed', true); renderPresetCard(); };
+  }
+  function presetCustomParse() {
+    const el = $('presetCustomParse'), raw = $('presetCustomSizes').value.trim();
+    if (!raw) { el.textContent = ''; el.classList.remove('warn-text'); setPresetBands([], false); return null; }
+    try {
+      const r = G.Ladders.parseSizes(raw, presetKind);
+      el.classList.remove('warn-text');
+      el.textContent = L(`识别到 ${r.count} 条带（${r.unit}）：`, `Read ${r.count} bands (${r.unit}): `) + r.sizes.map(v => G.Ladders.fmt(v, r.unit + '-inline')).join(', ');
+      setPresetBands(r.sizes, false);
+      return r;
+    } catch (e) {
+      el.classList.add('warn-text'); el.textContent = e.message; return null;
+    }
+  }
+  function renderPresetLadders() {
+    const dnaN = G.Ladders.favoritesOf('dna').length, protN = G.Ladders.favoritesOf('protein').length;
+    $('presetTabDna').textContent = L('DNA 胶 (bp)', 'DNA (bp)') + (dnaN ? ` · ★${dnaN}` : '');
+    $('presetTabProt').textContent = L('蛋白胶 (kDa)', 'Protein (kDa)') + (protN ? ` · ★${protN}` : '');
+    $('presetGelSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.pkind === presetKind));
+    const favs = G.Ladders.favoritesOf(presetKind);
+    $('presetFavChips').innerHTML = favs.length
+      ? favs.map(l => `<span class="preset-chip">★ ${esc(l.name)}<button type="button" data-punstar="${esc(l.id)}" aria-label="${L('取消常用', 'Unstar')} ${esc(l.name)}">×</button></span>`).join('')
+      : `<span class="preset-chips-empty">${L('尚未勾选该类型的常用型号；请在下表勾选，或点任意型号旁的“改几条带”快速自建。', 'No starred marker for this gel type yet — tick one below, or click Customise on a similar model.')}</span>`;
+    $('presetFavChips').querySelectorAll('[data-punstar]').forEach(b => b.onclick = () => {
+      G.Ladders.toggleFavorite(b.dataset.punstar); renderPresetLadders(); renderFavs(); renderPresetCard();
+    });
+    const q = $('presetLadderSearch').value.trim().toLowerCase();
+    const list = G.Ladders.ordered(presetKind).filter(l => !q || (l.name + ' ' + l.id + ' ' + l.sizes.join(' ')).toLowerCase().includes(q));
+    if (!list.length) {
+      $('presetLadderList').innerHTML = `<p class="hint" style="margin:6px 4px">${L(`未找到匹配“${q}”的内置型号 — 已自动展开下方点选区，选好条带即可永久保存。`, `No built-in ladder matches “${q}” — use the visual band builder below to save it permanently.`)}</p>`;
+      $('presetCustomAdv').open = true;
+      if (!$('presetCustomName').value.trim()) $('presetCustomName').value = $('presetLadderSearch').value.trim();
+    } else {
+      $('presetLadderList').innerHTML = list.map(l => {
+        const on = G.Ladders.isFavorite(l.id);
+        const tag = l.custom ? `<span class="tag ok">${L('自定义', 'Custom')}</span>` : `<span class="tag">${l.sizes.length}</span>`;
+        return `<div class="item fav-row${on ? ' on' : ''}"><label style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" data-pfav="${esc(l.id)}"${on ? ' checked' : ''}><span class="fav-name">${esc(l.name)}</span></label>${tag}<button type="button" class="btn sm ghost preset-fork-btn" data-pfork="${esc(l.id)}" title="${L('复制它的条带再增删修改', 'Copy its bands and tweak')}">${L('改几条带', 'Customise')}</button></div>`;
+      }).join('');
+      $('presetLadderList').querySelectorAll('[data-pfav]').forEach(cb => cb.onchange = () => {
+        G.Ladders.toggleFavorite(cb.dataset.pfav); renderPresetLadders(); renderFavs(); renderPresetCard();
+      });
+      $('presetLadderList').querySelectorAll('[data-pfork]').forEach(btn => btn.onclick = () => forkLadderToCustom(btn.dataset.pfork));
+    }
+    $('presetSingleBand').placeholder = presetKind === 'protein'
+      ? L('其他大小（输一个数按回车），如 43 或 135', 'Other size (type one number + Enter), e.g. 43 or 135')
+      : L('其他大小（输一个数按回车），如 1250 或 1.5kb', 'Other size (type one number + Enter), e.g. 1250 or 1.5kb');
+    $('presetCustomSizes').placeholder = presetKind === 'protein'
+      ? L('如 180, 130, 100, 70, 55, 40, 35, 25, 15, 10（kDa）', 'e.g. 180, 130, 100, 70, 55, 40, 35, 25, 15, 10 (kDa)')
+      : L('如 2000, 1000, 750, 500, 250, 100（支持 bp / kb）', 'e.g. 2000, 1000, 750, 500, 250, 100 (bp / kb)');
+    renderPresetBaseSelect();
+    renderPresetBuilder();
+    presetCacheNote();
+  }
+  function syncPresetForm(fromDefault) {
+    const p = fromDefault ? {} : App.prefs();
+    const st = Object.assign(App.defaultStyle(), fromDefault ? {} : (p.style || {}));
+    $('presetFont').value = st.fontFamily || 'Arial';
+    $('presetFontPt').value = st.fontPt || 7;
+    $('presetDpi').value = String([300, 600, 1200].includes(+st.dpi) ? +st.dpi : 600);
+    const wVal = st.autoWidth !== false ? 'auto' : ([85, 120, 180].includes(Math.round(st.gelWidthMm)) ? String(Math.round(st.gelWidthMm)) : 'auto');
+    $('presetWidth').value = wVal;
+    const rawDna = p.dnaUnit || (p.unit && !/^kDa/.test(p.unit) ? p.unit : 'bp');
+    const rawProt = p.proteinUnit || (p.unit && /^(kDa|none)/.test(p.unit) ? p.unit : 'kDa');
+    $('presetDnaUnit').value = ['bp', 'kb', 'auto', 'bp-inline', 'kb-inline', 'none'].includes(rawDna) ? rawDna : 'bp';
+    $('presetProtUnit').value = ['kDa', 'kDa-inline', 'none'].includes(rawProt) ? rawProt : 'kDa';
+    $('presetAngle').value = ['auto', '0', '30', '45', '60', '90'].includes(String(st.labelAngle)) ? String(st.labelAngle) : 'auto';
+    $('presetLaneNum').value = st.laneNumbers ? (['well', 'seq', 'sample'].includes(st.laneNumberMode) ? st.laneNumberMode : 'well') : 'off';
+    $('presetSplice').value = st.spliceStyle === 'line' ? 'line' : 'gap';
+    $('presetFrame').checked = !!st.frame;
+    $('presetItalic').checked = !!st.laneItalic;
+    $('presetNamesAbove').checked = !!st.laneNamesAboveConditions;
+    $('presetOnlyFav').checked = p.presetConfigured ? !!p.onlyFavLadders : true;
+  }
+  function closePresetDialog(restore = true) {
+    $('presetDlg').classList.add('hidden');
+    if (restore && presetFocus?.isConnected && presetFocus.getClientRects().length) presetFocus.focus({ preventScroll: true });
+    presetFocus = null;
+  }
+  function openPresetDialog(anchor) {
+    flushPending();
+    presetFocus = anchor || document.activeElement;
+    presetKind = S() ? App.gelKind() : 'dna';
+    $('presetLadderSearch').value = '';
+    $('presetCustomName').value = '';
+    $('presetSingleBand').value = '';
+    $('presetCustomParse').textContent = '';
+    $('presetCustomAdv').open = false;
+    $('presetPasteMore').open = false;
+    setPresetBands([]);
+    syncPresetForm(false);
+    renderPresetLadders();
+    const hasImg = !!S();
+    $('btnPresetSaveApply').classList.toggle('hidden', !hasImg);
+    $('btnPresetSave').classList.toggle('primary', !hasImg);
+    $('btnPresetSave').textContent = hasImg ? L('仅保存给新图', 'Save for future gels') : L('保存预设（长久生效）', 'Save presets');
+    $('presetDlg').classList.remove('hidden');
+    $('presetLadderSearch').focus({ preventScroll: true });
+  }
+  async function savePresetFromDialog(applyNow) {
+    const widthSel = $('presetWidth').value, lnSel = $('presetLaneNum').value;
+    const style = {
+      fontFamily: $('presetFont').value,
+      fontPt: E.clamp(+$('presetFontPt').value || 7, 4, 14),
+      dpi: +$('presetDpi').value || 600,
+      autoWidth: widthSel === 'auto',
+      ...(widthSel !== 'auto' ? { gelWidthMm: +widthSel } : {}),
+      labelAngle: $('presetAngle').value,
+      laneNumbers: lnSel !== 'off',
+      laneNumberMode: lnSel === 'off' ? 'well' : lnSel,
+      spliceStyle: $('presetSplice').value,
+      frame: $('presetFrame').checked,
+      laneItalic: $('presetItalic').checked,
+      laneNamesAboveConditions: $('presetNamesAbove').checked
+    };
+    App.saveLabPreset({
+      style,
+      dnaUnit: $('presetDnaUnit').value,
+      proteinUnit: $('presetProtUnit').value,
+      onlyFavLadders: $('presetOnlyFav').checked
+    }, applyNow);
+    $('onlyFav').checked = !!App.prefs().onlyFavLadders;
+    const saved = await G.Ladders.flush();
+    renderFavs(); renderPresetCard();
+    closePresetDialog();
+    toast(!saved && G.PrefStorage.available === false
+      ? L('预设已应用于本次会话；当前浏览器限制本地缓存', 'Presets applied for this session; local browser storage is unavailable')
+      : applyNow
+        ? L('实验室预设已长久保存，并已按常用型号重新识别与排版当前胶图（可撤销）', 'Lab presets saved and applied to the current gel (undo is available)')
+        : L('实验室预设已长久保存！以后导入胶图会自动按你的常用 Marker 与风格处理', 'Lab presets saved! Future gel imports will use your markers and style automatically'), 4200);
+  }
+  $('presetGelSeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-pkind]'); if (!b) return;
+    if (b.dataset.pkind !== presetKind) { presetKind = b.dataset.pkind; setPresetBands([]); }
+    renderPresetLadders();
+  });
+  $('presetLadderSearch').addEventListener('input', renderPresetLadders);
+  $('presetCopyBase').onchange = e => {
+    const id = e.target.value, lad = id && G.Ladders.get(id);
+    if (!lad) { setPresetBands([]); return; }
+    setPresetBands(lad.sizes);
+    if (!$('presetCustomName').value.trim()) $('presetCustomName').value = lad.name.replace(/\s*\([^)]*\)$/, '') + L(' 自定义', ' custom');
+  };
+  $('btnPresetAddBand').onclick = addSinglePresetBand;
+  $('presetSingleBand').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addSinglePresetBand(); } });
+  $('btnPresetClearBands').onclick = () => { $('presetCopyBase').value = ''; setPresetBands([]); };
+  $('presetCustomSizes').addEventListener('input', presetCustomParse);
+  $('btnPresetAddCustom').onclick = async () => {
+    if ($('presetSingleBand').value.trim()) addSinglePresetBand();
+    const name = $('presetCustomName').value.trim();
+    let sizes = presetBands.slice();
+    if (!sizes.length && $('presetCustomSizes').value.trim()) {
+      try { sizes = G.Ladders.parseSizes($('presetCustomSizes').value, presetKind).sizes; }
+      catch (e) { $('presetCustomParse').classList.add('warn-text'); $('presetCustomParse').textContent = e.message; toast(e.message, 4000); return; }
+    }
+    if (sizes.length < 3) {
+      const msg = L('请至少点选 3 条带（点上方数字按钮，或从相近型号微调）', 'Pick at least 3 bands (tap the size buttons above or start from a similar model)');
+      $('presetCustomParse').classList.add('warn-text'); $('presetCustomParse').textContent = msg; toast(msg, 4000); return;
+    }
+    $('btnPresetAddCustom').disabled = true;
+    try {
+      await G.Ladders.ready;
+      const lad = G.Ladders.saveCustom(name, sizes, presetKind);
+      if (!G.Ladders.isFavorite(lad.id)) G.Ladders.toggleFavorite(lad.id);
+      await G.Ladders.flush();
+      $('presetCustomName').value = ''; $('presetSingleBand').value = ''; $('presetCopyBase').value = '';
+      $('presetCustomParse').textContent = ''; $('presetLadderSearch').value = ''; $('presetCustomAdv').open = false;
+      setPresetBands([]);
+      renderPresetLadders(); renderFavs(); renderPresetCard();
+      toast(L(`已添加「${lad.name}」并设为常用（长久缓存）`, `Added “${lad.name}” and starred it permanently`), 3500);
+    } catch (e) { toast(e.message, 4500); }
+    finally { $('btnPresetAddCustom').disabled = false; }
+  };
+  $('btnPresetReset').onclick = () => { syncPresetForm(true); toast(L('已恢复默认排版参数（保留你的自定义与星标 Marker），点保存生效', 'Restored default layout values (markers kept); click Save to store')); };
+  $('btnPresetSave').onclick = () => savePresetFromDialog(false);
+  $('btnPresetSaveApply').onclick = () => savePresetFromDialog(true);
+  $('btnPresetClose').onclick = () => closePresetDialog();
+  bindMarkerDialog($('presetDlg'), closePresetDialog);
+  $('btnPresetMenu').onclick = () => openPresetDialog($('btnTplMenu'));
+  $('btnMarkerPreset').onclick = () => openPresetDialog($('btnMarkerPreset'));
+  renderPresetCard();
   function laneOpt(i, sel) { const l = S().lanes[i]; return `<option value="${i}"${i === sel ? ' selected' : ''}>${i + 1}${l.name ? ' · ' + esc(l.name.replace(/\*/g, '')).slice(0, 10) : ''}</option>`; }
   // ladder menu: the lab's own ladders first, then one group per vendor (the list runs to dozens)
   function ladderOptions(all, selId) {
@@ -649,22 +987,32 @@
     host.innerHTML = st.markers.map((m,mi) => {
       const sc=m.score!=null?Math.round(m.score*100):null, out=!r||m.lane<r[0]||m.lane>r[1];
       const shown=m.bands.filter(b=>b.show&&!b.excluded).length,matched=m.bands.filter(b=>b.matched||b.manual).length;
+      const favMark=G.Ladders.isFavorite(m.ladderId)?'★ ':'';
+      const favLads=G.Ladders.favoritesOf(App.gelKind()).slice(0,4);
+      const favChips=favLads.length?`<div class="marker-fav-chips" role="group" aria-label="${L('常用型号快切','Quick switch starred ladders')}">${favLads.map(l=>`<button type="button" class="marker-fav-chip${l.id===m.ladderId?' on':''}" data-fav-chip="${esc(l.id)}" aria-pressed="${l.id===m.ladderId}" title="${esc(l.name)}">${esc(l.name)}</button>`).join('')}</div>`:'';
+      const needGuide=(sc!=null&&sc<60)||matched<Math.min(4,m.bands.length);
+      const mergeHint=!needGuide&&sc!=null&&sc>=60&&matched<m.bands.length?`<p class="marker-merge-hint">${L('部分条带在胶顶或密集区重合，已定位条带准确即可使用；如需补充可点下方“核对 / 快速校准条带”。','Some bands merge at the top or in dense clusters; if located bands match, it is ready to use, or click Review & align bands below.')}</p>`:'';
       const detail=(section,title,body)=>`<details class="adv marker-detail" data-lane="${m.lane}" data-section="${section}"${opened.has(m.lane+':'+section)?' open':''}><summary>${title}</summary>${body}</details>`;
       return `<div class="mk-card${out?' out':''}" data-mi="${mi}">
-        <div class="mk-head"><b class="mk-badge">${L('泳道','Lane')} ${m.lane+1}</b><span class="mk-score${sc!=null&&sc<60?' low':''}">${out?L('不在出图范围','Outside figure'):sc==null?L('请核对','Check bands'):sc<60?L('请核对型号','Check ladder'):L('吻合 ','Fit ')+sc+'%'}</span></div>
+        <div class="mk-head"><b class="mk-badge">${L('泳道','Lane')} ${m.lane+1}</b><span class="mk-score${sc!=null&&sc<60?' low':''}">${out?L('不在出图范围','Outside figure'):sc==null?L('请核对','Check bands'):sc<60?L('请核对型号或校准','Check ladder / align'):L('吻合 ','Fit ')+sc+'%'}</span></div>
         <label class="marker-field"><span>${L('泳道','Lane')}</span><select data-f="lane" aria-label="${L('Marker 所在泳道','Marker lane')}">${st.lanes.map((l,i)=>laneOpt(i,m.lane).replace('<option ',`<option ${l.hidden||st.markers.some((q,j)=>j!==mi&&q.lane===i)?'disabled ':''}`)).join('')}</select></label>
-        <div class="marker-field"><span>${L('型号','Ladder')}</span><button type="button" data-f="ladder" class="marker-model-button" aria-haspopup="dialog"><span>${esc(G.Ladders.get(m.ladderId)?.name||m.ladderId)}</span><small>${L('更换…','Change…')}</small></button></div>
+        <div class="marker-field"><span>${L('型号','Ladder')}</span><button type="button" data-f="ladder" class="marker-model-button" aria-haspopup="dialog"><span>${favMark}${esc(G.Ladders.get(m.ladderId)?.name||m.ladderId)}</span><small>${L('更换 / 星标…','Change / star…')}</small></button></div>
+        ${favChips}
         <label class="marker-field"><span>${L('单位','Units')}</span><select data-f="unit">${markerUnitOptions(App.gelKind())}</select></label>
         <p class="marker-match-summary">${L(`已定位 ${matched}/${m.bands.length} 条带 · 显示 ${shown} 条`,`Located ${matched}/${m.bands.length} bands · ${shown} shown`)}</p>
-        <button class="btn sm primary marker-review" data-f="guide">${L('核对条带','Review bands')}</button>
+        ${needGuide?`<p class="marker-align-tip">${L('条带不准？点下方“核对条带”→“首尾两点快速对齐”，只需标出最大和最小 2 条带即可自动对齐全部。','Misaligned? Open Review bands and use 2-point quick align — mark the top & bottom bands to auto-align the rest.')}</p>`:mergeHint}
+        <button class="btn sm primary marker-review" data-f="guide">${L('核对 / 快速校准条带','Review & align bands')}</button>
         ${detail('style',L('标签样式','Label style'),`<label class="marker-field"><span>${L('标签位置','Label side')}</span><select data-f="side"><option value="auto">${L('自动','Auto')}</option><option value="left">${L('左侧','Left')}</option><option value="right">${L('右侧','Right')}</option></select></label>${G.FigEdit.weightField('markerCardWeight-'+mi,m.weight)}${G.FigEdit.colorField('markerCardColor-'+mi,m.color)}<p class="hint">${L('字号在成图上方的“字体与字号”统一设置；点成图数字可单独标红。','Set the shared size in Fonts and sizes above the figure. Click a figure number to colour an individual label.')}</p>`)}
         ${detail('bands',L('条带明细与修正','Band details and correction'),`<p class="hint">${L('勾选控制显示；未定位的条带请先点“定位”。','Tick to show a label; use Locate for a band that has not been located.')}</p><div class="list">${m.bands.map((b,k)=>`<div class="item"><label class="switch"><input type="checkbox" data-band="${k}" aria-label="${L('显示','Show')} ${esc(App.fmtSize(b.bp))}" ${b.show?'checked':''} ${b.excluded?'disabled':''}><span>${esc(App.fmtSize(b.bp))}${b.ref?' ★':''}</span></label><span class="tag ${b.manual?'man':b.matched?'ok':''}">${b.excluded?L('已移除','Removed'):b.manual?L('手动','Manual'):b.matched?L('已定位','Located'):L('未定位','Not located')}</span><button class="btn sm ghost" data-locate="${k}">${L('定位','Locate')}</button></div>`).join('')}</div><div class="marker-actions"><button class="btn sm" data-f="thin">${L('精简标签','Thin labels')}</button><button class="btn sm" data-f="align">${L('重新识别此泳道','Re-detect this lane')}</button></div><button class="btn sm ghost danger" data-f="del">${L('取消此 Marker','Remove marker role')}</button><p class="hint">${L('重新识别保留手动定位与隐藏/删除选择。操作均可撤销。','Re-detection keeps manual anchors and hidden/removed labels. Changes can be undone.')}</p>`)}
       </div>`;
-    }).join('')||`<p class="marker-empty">${L('还没有 Marker。点“点选 Marker 泳道”，再点原图中的 Marker。','No marker yet. Choose Pick a marker lane, then click its lane on the image.')}</p>`;
+    }).join('')||`<p class="marker-empty">${G.Ladders.favoritesOf(App.gelKind()).length
+      ?L('还没有 Marker。点“点选 Marker 泳道”手动指定，或点上方“按常用重新识别”。','No marker yet. Use Pick a marker lane, or click Re-detect with starred above.')
+      :L('还没有 Marker。点“点选 Marker 泳道”手动指定，或先点上方“星标常用…”勾选常用型号。','No marker yet. Use Pick a marker lane, or star your lab’s common ladders first.')}</p>`;
     host.querySelectorAll('.mk-card').forEach(card => {
       const mi=+card.dataset.mi,m=st.markers[mi],q=f=>card.querySelector(`[data-f="${f}"]`);
       q('unit').value=m.unit;q('side').value=m.side;
       q('ladder').onclick=()=>G.MarkerUI.chooseModel(mi,q('ladder'));
+      card.querySelectorAll('[data-fav-chip]').forEach(btn=>btn.onclick=()=>{if(btn.dataset.favChip!==m.ladderId)G.MarkerUI.applyModel(m,btn.dataset.favChip);});
       q('guide').onclick=()=>G.MarkerUI.open(mi);
       q('lane').onchange=e=>{if(!G.MarkerUI.assignLane(+e.target.value,mi))e.target.value=String(m.lane);};
       q('unit').onchange=done(e=>{m.unit=e.target.value;App.prefUnit=m.unit;});
@@ -674,7 +1022,7 @@
       q('align').onclick=done(()=>{App.alignMarker(mi);toast(L('已更新当前泳道，请核对条带','Updated this lane; check the bands'));});
       q('del').onclick=done(()=>App.removeMarker(mi));
       q('thin').onclick=done(()=>{m.bands.forEach(b=>b.show=!b.excluded&&(b.show||b.matched||b.manual));App.thinMarkerLabels(m,false);});
-      card.querySelectorAll('[data-band]').forEach(cb=>cb.onchange=done(()=>{m.bands[+cb.dataset.band].show=cb.checked;}));
+      card.querySelectorAll('[data-band]').forEach(cb=>cb.onchange=done(()=>{const b=m.bands[+cb.dataset.band];b.show=cb.checked;if(cb.checked)delete b.userHidden;else b.userHidden=true;}));
       card.querySelectorAll('[data-locate]').forEach(btn=>btn.onclick=()=>G.MarkerUI.open(mi,+btn.dataset.locate));
       card.querySelectorAll('details[data-section]').forEach(d=>{const top=opened.get(d.dataset.lane+':'+d.dataset.section);if(top&&d.querySelector('.list'))d.querySelector('.list').scrollTop=top;});
     });
@@ -837,10 +1185,11 @@
     set('stRange', r ? L(`孔 ${r[0] + 1}–${r[1] + 1} · ${fl.length} 条`, `wells ${r[0] + 1}–${r[1] + 1} · ${fl.length} lanes`) : '');
     set('stNames', `${named}/${fl.length}`);
     set('stMarker', visMk.length ? (lowMk.length ? L('请核对型号', 'check ladder') : String(visMk.length)) : L('无', 'none'), lowMk.length || !visMk.length ? 'warn' : '');
+    const hasAnno = [st.groups, st.conditions, st.arrows, st.boxes, st.brackets, st.labels, st.notes].some(a => a && a.length);
     const secs = document.querySelectorAll('#sections .sec');
-    const state = [true, !!r, named >= fl.length && fl.length > 0, visMk.length > 0 && !lowMk.length];
-    secs.forEach((s, i) => { s.classList.toggle('done', !!state[i]); s.classList.remove('todo'); });
-    const firstTodo = state.findIndex(v => !v);
+    const done = [true, !!r, visMk.length > 0 && !lowMk.length, hasAnno, false];
+    secs.forEach((s, i) => { s.classList.toggle('done', !!done[i]); s.classList.remove('todo'); });
+    const firstTodo = [false, !r, !(visMk.length > 0 && !lowMk.length)].findIndex(Boolean);
     if (firstTodo >= 0 && secs[firstTodo]) secs[firstTodo].classList.add('todo');
     // coach: the single most useful next step
     let msg, ok = false;
@@ -850,9 +1199,9 @@
       `Next: <b>click a grey lane number</b> on the figure and type its name; Enter moves on (${fl.length - named} to go)`),
       L(`下一步：在「成图」页<b>点灰色泳道号</b>输入名称，键盘上的“下一项”跳到下一条（还差 ${fl.length - named} 条）`,
         `Next: on the Figure tab <b>tap a grey lane number</b> and type; the keyboard’s Next key moves on (${fl.length - named} to go)`));
-    else if (!visMk.length) msg = P(L('没有 Marker：在左侧 Marker 区点“点选 Marker 泳道”，再核对型号和条带', 'No marker: use Pick a marker lane in the left Marker section, choose a ladder and review its bands'),
-      L('没有 Marker：在「设置 → Marker」点“点选 Marker 泳道”，再核对型号和条带', 'No marker: use Pick a marker lane in Settings → Marker, choose a ladder and review its bands'));
-    else if (lowMk.length) msg = L(`孔 ${lowMk[0].lane + 1} 的 Marker 与所选 Ladder 吻合度低，<b>请核对型号</b>`, `The marker in well ${lowMk[0].lane + 1} fits the chosen ladder poorly — <b>check the ladder</b>`);
+    else if (!visMk.length) msg = P(L('没有 Marker：点左侧“点选 Marker 泳道”指定，或先“星标常用”再重新识别', 'No marker: use Pick a marker lane on the left, or star common ladders and re-detect'),
+      L('没有 Marker：在「设置 → Marker」点“点选 Marker 泳道”，或先“星标常用”再重新识别', 'No marker: use Pick a marker lane in Settings → Marker, or star common ladders and re-detect'));
+    else if (lowMk.length) msg = L(`孔 ${lowMk[0].lane + 1} 的 Marker 吻合度低：<b>核对型号</b>，或点“核对条带 → 首尾两点对齐”`, `The marker in well ${lowMk[0].lane + 1} fits poorly — <b>check ladder</b> or use 2-point align`);
     else {
       msg = P(L('已可导出 —— 右上角<b>导出 PNG</b>；需要分组、箭头、+/− 时用左侧"标注"', 'Ready — <b>Export PNG</b> at the top right; add groups, arrows or +/− rows under "Annotations"'),
         L('已可导出 —— 点右下角<b>导出</b>；分组、箭头、+/− 在「设置 → 标注」', 'Ready — tap <b>Export</b> at the bottom right; groups, arrows and +/− rows are under Settings → Annotations'));
@@ -989,12 +1338,12 @@
   // the favourite list depends on the gel type, which is only known once an image is loaded
   let favKind = null;
   function renderPanel() {
-    renderLanes(); renderMarkers(); renderAnno();
+    renderLanes(); renderMarkers(); renderAnno(); renderFavSummary();
     if (favKind !== App.gelKind()) { favKind = App.gelKind(); renderFavs(); }
   }
 
   App.on(what => {
-    if(what==='loaded'){closeMarkerLibrary(false);for(const id of ['rotationFine','contrastManual','gammaControls','gelDetectionDetails'])$(id).open=false;clearImageGrid();}
+    if(what==='loaded'){closeMarkerLibrary(false);closePresetDialog(false);for(const id of ['rotationFine','contrastManual','gammaControls','gelDetectionDetails'])$(id).open=false;clearImageGrid();}
     else if(what==='change'&&!$('markerLibDlg').classList.contains('hidden')&&(S()!==libraryState||libraryMarkers.some(m=>!S()?.markers.includes(m))))closeMarkerLibrary(false);
     if (!S()) return;
     if (what === 'loaded') {
@@ -1023,7 +1372,7 @@
   window.addEventListener('resize', () => { if (S()) { updatePreview(); drawHisto(); } });
 
   G.UI = {
-    toast, updatePreview, figLanes, range, esc, markerUnitOptions, openMarkerLibrary, bindMarkerDialog, flushPending, archiveCurrent, offerDraft, ladderOptions, lastFig: () => lastFig, preflight, renderExposures, openProject, load, isPhone, phoneMq,
+    toast, updatePreview, figLanes, range, esc, markerUnitOptions, openMarkerLibrary, openPresetDialog, bindMarkerDialog, flushPending, archiveCurrent, offerDraft, ladderOptions, lastFig: () => lastFig, preflight, renderExposures, openProject, load, isPhone, phoneMq,
     figZoom: () => figZoom,
     setFigZoom(z) { figZoom = z; if (S()) updatePreview(); }
   };

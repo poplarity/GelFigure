@@ -209,6 +209,307 @@ export async function devAuditChecks(browser, base, root, engine) {
       assert.match(shapes[0], /Audit first line/); assert.match(shapes[0], /Audit second line/);
       assert.equal((shapes[0].match(/<a:p>/g) || []).length, 2);
     });
+
+    await ready();
+    await check('step indicators highlight Marker accurately and coach stays visible at 1100px desktop', async () => {
+      const s = await p.evaluate(() => {
+        App.S.lanes.forEach(l => { l.name = ''; });
+        App.commit();
+        const mkDoneWithUnnamed = document.querySelectorAll('#sections .sec')[2].classList.contains('done');
+        const saved = App.S.markers.slice();
+        App.S.markers = [];
+        App.commit();
+        const mkTodo = document.querySelectorAll('#sections .sec')[2].classList.contains('todo');
+        App.S.markers = saved;
+        App.commit();
+        return { mkDoneWithUnnamed, mkTodo };
+      });
+      assert(s.mkDoneWithUnnamed, 'Marker section must show done when markers fit even before lanes are named');
+      assert(s.mkTodo, 'Marker section must show todo when markers are absent');
+
+      await p.setViewportSize({ width: 1100, height: 900 });
+      const vis = await p.evaluate(() => {
+        const mc = document.getElementById('mCoach').getBoundingClientRect();
+        const top = document.querySelector('.topbar').getBoundingClientRect();
+        return { mCoachVisible: mc.height > 10 && mc.width > 200, topH: top.height };
+      });
+      assert(vis.mCoachVisible, 'sub-topbar coach must stay visible at 1100px');
+      assert(vis.topH <= 54, 'topbar must remain single-row: ' + vis.topH);
+      await p.setViewportSize({ width: 1600, height: 960 });
+    });
+
+    await check('arrow weight renders in SVG/PPTX/templates and popover is draggable on desktop', async () => {
+      await p.evaluate(() => {
+        const c = App.S.crop;
+        App.S.arrows = [{ y: c.y + c.h * 0.5, text: 'TargetBand', size: false, side: 'right' }];
+        App.commit();
+        FigEdit.arrowPopover(0, document.getElementById('preview'));
+      });
+      const grip = p.locator('#popover .marker-pop-grip');
+      await grip.waitFor({ state: 'visible' });
+      const before = await p.locator('#popover').boundingBox(), gbox = await grip.boundingBox();
+      await p.mouse.move(gbox.x + gbox.width / 2, gbox.y + gbox.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(gbox.x + gbox.width / 2 - 80, gbox.y + gbox.height / 2 + 45, { steps: 4 });
+      await p.mouse.up();
+      const after = await p.locator('#popover').boundingBox();
+      assert(Math.abs(after.x - before.x) > 30, `expected popover drag movement: ${before.x} -> ${after.x}`);
+
+      await p.locator('#pWeight').selectOption('700');
+      await p.locator('#pOk').click();
+
+      const res = await p.evaluate(async () => {
+        const svg = App.buildFigure(true).svg;
+        const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        const arrowTxt = [...doc.querySelectorAll('g[data-edit="arrow"] text')].map(el => ({ t: el.textContent, w: el.getAttribute('font-weight') }));
+        const tpl = JSON.parse(JSON.stringify(App.template()));
+        App.S.arrows[0].weight = 400;
+        App.applyTemplate(tpl);
+        const restored = App.S.arrows[0].weight;
+        const bytes = new Uint8Array(await (await PPTX.build()).arrayBuffer());
+        let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        return { arrowTxt, tplWeight: tpl.arrows[0]?.weight, restored, b64: btoa(s) };
+      });
+      assert(res.arrowTxt.some(a => a.t.includes('TargetBand') && a.w === '700'), 'SVG arrow must carry font-weight=700: ' + JSON.stringify(res.arrowTxt));
+      assert.equal(res.tplWeight, 700);
+      assert.equal(res.restored, 700);
+      const xml = readPptx(Buffer.from(res.b64, 'base64')).get('ppt/slides/slide1.xml').toString();
+      assert.match(xml, /b="1"[^>]*>.*TargetBand|<a:rPr[^>]*b="1"[^>]*\/>[\s\S]{0,120}TargetBand/);
+    });
+
+    await check('desktop raw-image selection reveals contextual #selBar actions', async () => {
+      await p.evaluate(() => { App.selLane = 1; App.selArrow = -1; App.emit('select'); });
+      assert(await p.locator('#selBar').isVisible(), 'desktop #selBar should open for selected lane');
+      await p.locator('#selBar [data-s="hide"]').click();
+      assert.equal(await p.evaluate(() => App.S.lanes[1].hidden), true);
+      await p.locator('#selBar [data-s="hide"]').click();
+      await p.locator('#selBar [data-s="none"]').click();
+      assert.equal(await p.locator('#selBar').isVisible(), false);
+    });
+
+    await ready();
+    await check('lane names support manual line breaks via Shift+Enter and fedBr in SVG, PPTX and templates', async () => {
+      await p.evaluate(() => { FigEdit.openEd('lane', 1); });
+      assert(await p.locator('#fedBr').isVisible(), '#fedBr must be visible when editing a lane name');
+      await p.locator('#floatEd').fill('WT');
+      await p.keyboard.press('Shift+Enter');
+      await p.keyboard.type('10 ug');
+      await p.locator('#fedBr').click();
+      await p.keyboard.type('rep1');
+      await p.evaluate(() => FigEdit.flush());
+
+      const r = await p.evaluate(async () => {
+        const stored = App.S.lanes[1].name;
+        const svg = App.buildFigure(false).svg;
+        const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        const laneTexts = [...doc.querySelectorAll('g[data-pptx-lines="1"] text[data-lane-name="1"]')].map(t => t.textContent);
+        const tpl = JSON.parse(JSON.stringify(App.template()));
+        App.S.lanes[1].name = 'temp';
+        App.applyTemplate(tpl);
+        const restored = App.S.lanes[1].name;
+        const bytes = new Uint8Array(await (await PPTX.build()).arrayBuffer());
+        let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        return { stored, laneTexts, restored, b64: btoa(s) };
+      });
+      assert.equal(r.stored, 'WT\n10 ug\nrep1');
+      assert.deepEqual(r.laneTexts, ['WT', '10 ug', 'rep1']);
+      assert.equal(r.restored, 'WT\n10 ug\nrep1');
+      const xml = readPptx(Buffer.from(r.b64, 'base64')).get('ppt/slides/slide1.xml').toString();
+      const shapes = [...xml.matchAll(/<p:sp>.*?<\/p:sp>/gs)].map(m => m[0]).filter(s => s.includes('10 ug') && s.includes('rep1'));
+      assert.equal(shapes.length, 1, 'multiline lane name must export as a single editable PowerPoint text box');
+      assert.equal((shapes[0].match(/<a:p>/g) || []).length, 3);
+    });
+
+    await check('group drag covers through the last lane for horizontal and 45-degree rotated names', async () => {
+      await p.evaluate(() => { FigEdit.flush(); App.S.groups = []; App.S.lanes.forEach(l => { l.name = ''; }); App.commit(); });
+      const lanes1 = await p.evaluate(() => [...document.querySelectorAll('#preview g[data-edit="lane"]')].map(el => ({ src: +el.dataset.src, box: el.getBoundingClientRect() })));
+      const a1 = lanes1[0].box, z1 = lanes1.at(-1).box;
+      await p.mouse.move(a1.x + a1.width / 2, a1.y + a1.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(z1.x + z1.width + 18, a1.y + a1.height / 2, { steps: 10 });
+      await p.mouse.up();
+      const g1 = await p.evaluate(() => App.S.groups.map(g => [g.from, g.to]));
+      assert.deepEqual(g1, [[lanes1[0].src, lanes1.at(-1).src]], 'horizontal group drag must reach the last lane: ' + JSON.stringify(g1));
+
+      await p.evaluate(() => {
+        FigEdit.flush(); App.S.groups = [];
+        App.S.lanes.forEach((l, i) => { l.name = 'Sample_' + (i + 1); });
+        App.S.style.labelAngle = '45';
+        App.commit();
+      });
+      const lanes2 = await p.evaluate(() => [...document.querySelectorAll('#preview g[data-edit="lane"]')].map(el => ({ src: +el.dataset.src, box: (el.querySelector('rect') || el).getBoundingClientRect() })));
+      const a2 = lanes2[0].box, z2 = lanes2.at(-1).box;
+      await p.mouse.move(a2.x + a2.width / 2, a2.y + a2.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(z2.x + z2.width + 18, a2.y + a2.height / 2, { steps: 10 });
+      await p.mouse.up();
+      const g2 = await p.evaluate(() => App.S.groups.map(g => [g.from, g.to]));
+      assert.deepEqual(g2, [[lanes2[0].src, lanes2.at(-1).src]], 'rotated group drag must reach the last lane: ' + JSON.stringify(g2));
+    });
+
+    await check('target-band arrow clicks through overlapping region boxes and opens popover; crop move handle shifts fixed box', async () => {
+      await p.evaluate(() => {
+        FigEdit.flush();
+        App.S.groups = [];
+        const c = App.S.crop;
+        App.S.boxes = [{ x: c.x + 8, y: c.y + 8, w: c.w - 16, h: c.h - 16, text: 'Overlay', dash: true, zoom: 0 }];
+        App.S.arrows = [];
+        App.commit();
+      });
+      await p.locator('#btnAddArrow').click();
+      const gelImg = p.locator('#preview image[data-edit="gel"]');
+      await gelImg.waitFor({ state: 'visible' });
+      const gelBox = await gelImg.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+      await p.mouse.click(gelBox.x + gelBox.width / 2, gelBox.y + gelBox.height / 2);
+      const arrowState = await p.evaluate(() => ({ n: App.S.arrows.length, popOpen: !document.getElementById('popover').classList.contains('hidden') }));
+      assert.equal(arrowState.n, 1);
+      assert.equal(arrowState.popOpen, true, 'arrow popover should open right after placement');
+      await p.locator('#pOk').click();
+
+      // Drag visible crop-move grip vertically without Shift
+      const cropInfo = await p.evaluate(() => {
+        App.S.boxes = []; App.S.arrows = [];
+        App.S.crop = { x: App.S.crop.x, y: 20, w: App.S.crop.w, h: Math.round(App.rot.h * 0.45) };
+        App.commit(); Editor.fitFull();
+        const r = document.getElementById('editor').getBoundingClientRect();
+        const c = App.S.crop, a = Editor.toScr(c.x, c.y), b = Editor.toScr(c.x + c.w, c.y + c.h);
+        return { c0: { ...c }, gx: r.left + (a.x + b.x) / 2, gy: r.top + a.y + 16 };
+      });
+      await p.mouse.move(cropInfo.gx, cropInfo.gy);
+      await p.mouse.down();
+      await p.mouse.move(cropInfo.gx, cropInfo.gy + 60, { steps: 6 });
+      await p.mouse.up();
+      const cropAfter = await p.evaluate(() => ({ ...App.S.crop }));
+      assert(cropAfter.y > cropInfo.c0.y + 15, `expected crop move handle to shift crop.y: ${cropInfo.c0.y} -> ${cropAfter.y}`);
+      assert(Math.abs(cropAfter.h - cropInfo.c0.h) < 1 && Math.abs(cropAfter.w - cropInfo.c0.w) < 1, 'crop dimensions must stay fixed when translating');
+    });
+
+    await check('direct custom-ladder button opens custom form and sample numbering skips markers', async () => {
+      await p.locator('#btnCustomLadder').click();
+      await p.locator('#markerLibDlg').waitFor({ state: 'visible' });
+      const customState = await p.evaluate(() => ({ open: document.getElementById('customLadderAdv').open, focused: document.activeElement?.id }));
+      assert.equal(customState.open, true);
+      assert.equal(customState.focused, 'customName');
+      await p.locator('#btnMarkerLibDone').click();
+
+      const nums = await p.evaluate(() => {
+        App.S.lanes.forEach(l => { l.name = ''; });
+        App.S.style.laneNumbers = true;
+        App.S.style.laneNumberMode = 'sample';
+        App.commit();
+        const svg = App.buildFigure(false).svg;
+        const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        const visCount = UI.figLanes().length;
+        const mkCount = App.S.markers.filter(m => UI.figLanes().includes(m.lane)).length;
+        const topNums = [...doc.querySelectorAll('text')].filter(t => /^\d+$/.test(t.textContent.trim()) && parseFloat(t.getAttribute('y')) < 0).map(t => t.textContent.trim());
+        const tpl = JSON.parse(JSON.stringify(App.template()));
+        App.S.style.laneNumberMode = 'well';
+        App.applyTemplate(tpl);
+        return { topNums, expected: visCount - mkCount, restoredMode: App.S.style.laneNumberMode };
+      });
+      assert.equal(nums.topNums.length, nums.expected, 'sample numbering must skip marker lanes: ' + JSON.stringify(nums));
+      assert.equal(nums.topNums[0], '1');
+      assert.equal(nums.topNums.at(-1), String(nums.expected));
+      assert.equal(nums.restoredMode, 'sample');
+    });
+
+    await check('overexposed blooming smears, gel-edge glare and empty-gel dust keep true pitch and faint lanes', async () => {
+      const res = await p.evaluate(async () => {
+        const mkRng = s => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+        // Case 1: alternating overexposed smears + faint smears + dual markers + bright left gel-edge glare + top glare blob + empty-gel dust
+        const runCase1 = async () => {
+          const w = 1400, h = 1000, d = new Float32Array(w * h), rnd = mkRng(41);
+          const gx0 = 280, gx1 = 1080, gy0 = 140, gy1 = 880, pitch = 56, laneW = 34, x0 = 340, wellY = 185;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            let v = 0.008 + (rnd() - 0.5) * 0.004;
+            if (x >= gx0 && x <= gx1 && y >= gy0 && y <= gy1) v += 0.14;
+            d[y * w + x] = v;
+          }
+          // bright vertical left cut-edge glare + bright outside glare blob above the gel
+          for (let y = gy0; y <= gy1; y++) for (let x = gx0 - 8; x <= gx0 + 6; x++) d[y * w + x] = Math.min(1, d[y * w + x] + 0.72 * Math.exp(-((x - gx0) ** 2) / 14));
+          for (let y = 25; y <= 65; y++) for (let x = 900; x <= 945; x++) d[y * w + x] = Math.min(1, d[y * w + x] + 0.9 * Math.exp(-(((x - 922) ** 2 + (y - 45) ** 2) / 140)));
+          const addBand = (cx, cy, amp, sy, hw) => {
+            const ry = Math.ceil(sy * 3.5);
+            for (let y = Math.max(0, Math.floor(cy - ry)); y < Math.min(h, Math.ceil(cy + ry)); y++) {
+              const wy = Math.exp(-((y - cy) ** 2) / (2 * sy * sy));
+              for (let x = Math.max(0, Math.floor(cx - hw - 4)); x < Math.min(w, Math.ceil(cx + hw + 4)); x++) {
+                const wx = 1 / (1 + Math.exp((Math.abs(x - cx) - hw) / 1.5));
+                d[y * w + x] = Math.min(1, d[y * w + x] + amp * wx * wy);
+              }
+            }
+          };
+          const yOf = bp => 250 + (720 - 250) * (Math.log(10000) - Math.log(bp)) / (Math.log(10000) - Math.log(100));
+          const l100 = Ladders.get('gr100plus'), l1k = Ladders.get('gr1kb');
+          for (let L = 0; L < 11; L++) {
+            const cx = x0 + L * pitch;
+            // double-rimmed well walls
+            addBand(cx - laneW * 0.45, wellY, 0.25, 6, 2);
+            addBand(cx + laneW * 0.45, wellY, 0.25, 6, 2);
+            if (L === 0 || L === 2 || L === 5 || L === 6) addBand(cx, 540, 0.10, 95, laneW / 2);
+            else if (L === 1 || L === 3) addBand(cx, 380, 1.4, 90, laneW * 0.62); // saturated blooming smear
+            else if (L === 4) l100.sizes.forEach(bp => addBand(cx, yOf(bp), l100.ref.includes(bp) ? 0.95 : 0.6, 3.2, laneW / 2));
+            else if (L === 7) l1k.sizes.forEach(bp => addBand(cx, yOf(bp), l1k.ref.includes(bp) ? 0.95 : 0.6, 3.2, laneW / 2));
+          }
+          // bright dust specks on empty right side of gel
+          [[830, 420], [895, 510], [955, 470]].forEach(([bx, by]) => addBand(bx, by, 0.9, 5, 4));
+          await App.load(new File([Demo.encodeTiff16({ width: w, height: h, data: d })], 'overexposed_alt.tif', { type: 'image/tiff' }));
+          const c = App.S.crop, inC = App.S.lanes.filter(l => l.x >= c.x && l.x <= c.x + c.w).map(l => l.x);
+          const maxErr = inC.length === 8 ? Math.max(...inC.map((x, i) => Math.abs(x - (x0 + i * pitch)))) : 999;
+          return { crop: c, pitch: App.S.lanePitch, inC: inC.length, maxErr, markers: App.S.markers.map(m => m.ladderId).sort() };
+        };
+
+        // Case 2: wide-comb gel with bright side edges, overexposed lanes, two faint diffuse smears, wide empty wells & dust specks
+        const runCase2 = async () => {
+          const w = 1400, h = 1000, d = new Float32Array(w * h), rnd = mkRng(73);
+          const gx0 = 180, gx1 = 1240, gy0 = 120, gy1 = 880, pitch = 130, laneW = 86, x0 = 340, wellY = 168;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            let v = 0.006 + (rnd() - 0.5) * 0.004;
+            if (x >= gx0 && x <= gx1 && y >= gy0 && y <= gy1) v += 0.14;
+            d[y * w + x] = v;
+          }
+          for (let y = gy0; y <= gy1; y++) {
+            for (let x = gx0 - 10; x <= gx0 + 8; x++) d[y * w + x] = Math.min(1, d[y * w + x] + 0.8 * Math.exp(-((x - gx0) ** 2) / 18));
+            for (let x = gx1 - 8; x <= gx1 + 10; x++) d[y * w + x] = Math.min(1, d[y * w + x] + 0.8 * Math.exp(-((x - gx1) ** 2) / 18));
+          }
+          const addBand = (cx, cy, amp, sy, hw) => {
+            const ry = Math.ceil(sy * 3.5);
+            for (let y = Math.max(0, Math.floor(cy - ry)); y < Math.min(h, Math.ceil(cy + ry)); y++) {
+              const wy = Math.exp(-((y - cy) ** 2) / (2 * sy * sy));
+              for (let x = Math.max(0, Math.floor(cx - hw - 4)); x < Math.min(w, Math.ceil(cx + hw + 4)); x++) {
+                const wx = 1 / (1 + Math.exp((Math.abs(x - cx) - hw) / 2));
+                d[y * w + x] = Math.min(1, d[y * w + x] + amp * wx * wy);
+              }
+            }
+          };
+          const yOf = bp => 260 + (780 - 260) * (Math.log(3000) - Math.log(bp)) / (Math.log(3000) - Math.log(100));
+          const l100 = Ladders.get('gr100plus');
+          for (let L = 0; L < 7; L++) {
+            const cx = x0 + L * pitch;
+            addBand(cx - laneW * 0.45, wellY, 0.35, 8, 3);
+            addBand(cx + laneW * 0.45, wellY, 0.35, 8, 3);
+            if (L === 0) l100.sizes.forEach(bp => addBand(cx, yOf(bp), l100.ref.includes(bp) ? 1.2 : 0.75, 4.5, laneW / 2));
+            else if (L === 1) { addBand(cx, 540, 1.5, 95, laneW * 0.55); addBand(cx, 720, 1.3, 18, laneW / 2); }
+            else if (L === 2 || L === 3) addBand(cx, 540, 0.11, 130, laneW / 2); // faint diffuse smears
+          }
+          // dust/bubbles on empty right gel spaced ~65px apart (half pitch)
+          [[890, 440], [955, 510], [1020, 480]].forEach(([bx, by]) => addBand(bx, by, 0.9, 6, 5));
+          await App.load(new File([Demo.encodeTiff16({ width: w, height: h, data: d })], 'overexposed_wide.tif', { type: 'image/tiff' }));
+          const c = App.S.crop, inC = App.S.lanes.filter(l => l.x >= c.x && l.x <= c.x + c.w).map(l => l.x);
+          return { crop: c, pitch: App.S.lanePitch, inC: inC.length, xs: inC.map(Math.round) };
+        };
+
+        return { c1: await runCase1(), c2: await runCase2() };
+      });
+      assert(res.c1.crop.x > 290 && res.c1.crop.y >= 100 && res.c1.crop.h < 680, 'case1 crop must exclude left cut-edge glare and top glare blob: ' + JSON.stringify(res.c1));
+      assert(Math.abs(res.c1.pitch - 56) < 4, 'case1 pitch must stay ~56 px (not 1.5x/2x harmonic): ' + JSON.stringify(res.c1));
+      assert.equal(res.c1.inC, 8, 'case1 must detect all 8 faint+overexposed lanes: ' + JSON.stringify(res.c1));
+      assert(res.c1.maxErr < 7, 'case1 lane centres must stay aligned: ' + JSON.stringify(res.c1));
+      assert(res.c1.markers.includes('gr100plus') && res.c1.markers.includes('gr1kb'), 'case1 must detect both markers: ' + JSON.stringify(res.c1));
+
+      assert(res.c2.crop.x > 220, 'case2 crop must exclude bright left gel cut-edge: ' + JSON.stringify(res.c2));
+      assert(Math.abs(res.c2.pitch - 130) < 12, 'case2 pitch must stay ~130 px (not halved by well walls or dust specks): ' + JSON.stringify(res.c2));
+      assert.equal(res.c2.inC, 4, 'case2 must keep both faint smear lanes alongside overexposed lanes: ' + JSON.stringify(res.c2));
+    });
   } finally { await c.close(); }
   return out;
 }

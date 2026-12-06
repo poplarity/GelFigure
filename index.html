@@ -31,8 +31,10 @@
         <button id="btnUpdates"><span data-en="Release history…">更新日志…</span><small data-app-version></small></button>
         <button id="btnSaveProj"><span data-en="Save project…">保存项目…</span><small data-en="Original image + every setting and annotation; continue on any computer">原图 + 全部参数和标注，可在任何电脑接着做</small></button>
         <div class="menu-sep"></div>
-        <button id="btnSaveTpl"><span data-en="Save style…">保存样式…</span><small data-en="Lane names, markers, groups, layout — reuse for similar gels">泳道名、Marker、分组、版式，下次同类胶一键套用</small></button>
+        <button id="btnSaveTpl"><span data-en="Save style…">保存样式…</span><small data-en="Names, markers, groups &amp; layout only (no image); use Save project to keep the image">仅保存泳道名、Marker、分组和版式（不含原图）；完整保存请用上方“保存项目”</small></button>
         <label><span data-en="Apply style…">载入样式…</span><input type="file" id="tplInput" accept=".json" hidden></label>
+        <div class="menu-sep"></div>
+        <button id="btnPresetMenu"><span data-en="Lab presets (default markers &amp; style)…">实验室预设（常用 Marker 与默认风格）…</span><small data-en="Saved in this browser and applied automatically to every new gel">缓存在本机浏览器，每次导入胶图自动套用</small></button>
         <div class="menu-sep"></div>
         <button id="btnResetAll" class="danger" data-en="Reset everything (back to import)">重置整图（回到刚导入时）</button>
       </div>
@@ -70,20 +72,20 @@
       <div class="empty-icon">▣</div>
       <h2 class="d-only" data-en="Drop a gel image here">把胶图拖进来</h2>
       <h2 class="m-only" data-en="Choose a gel image">选择一张胶图</h2>
-      <p class="d-only" data-en-html="<b>DNA / agarose gels and protein gels (SDS-PAGE, Coomassie or ECL)</b> — the type is recognised on import.<br>TIFF (16 / 8-bit), PNG or JPG from any imager or scanner.<br>Straightening, cropping, lanes and marker sizes are automatic — you only type the lane names and export."><b>DNA / 琼脂糖胶和蛋白胶（SDS-PAGE，考马斯亮蓝或 ECL）</b>都可以，导入时自动判断是哪种。<br>任意成像仪或扫描仪导出的 TIFF（16 / 8 位）、PNG、JPG 都能读。<br>转正、裁切、泳道、Marker 全部自动完成，你只需要填泳道名然后导出。</p>
-      <p class="m-only" data-en-html="<b>DNA gels and protein gels (SDS-PAGE)</b> — the type is recognised on import.<br>Pick a file or a photo, or take one; TIFF, PNG and JPG all work.<br>Straightening, lanes and markers are automatic — type the lane names and export."><b>DNA 胶和蛋白胶（SDS-PAGE）</b>都可以，导入时自动判断。<br>可从文件、相册选择，也可以直接拍照；TIFF、PNG、JPG 都能读。<br>转正、泳道、Marker 全自动，填好泳道名就能导出。</p>
+      <p class="d-only" data-en-html="<b>DNA / agarose and protein (SDS-PAGE) gels</b> — TIFF, PNG or JPG. Straightening, cropping, lanes and marker sizes are automatic."><b>DNA / 琼脂糖胶和蛋白胶（SDS-PAGE）</b>，支持 TIFF / PNG / JPG，导入自动转正、分道、标 Marker。</p>
+      <p class="m-only" data-en-html="<b>DNA and protein (SDS-PAGE) gels</b> — TIFF, PNG or JPG. Straightening, lanes and markers are automatic."><b>DNA 和蛋白胶（SDS-PAGE）</b>，支持从相册或相机导入，自动转正、分道、标 Marker。</p>
       <label class="btn primary big"><span data-en="Choose file">选择文件</span><input type="file" id="fileInput2" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,.gelfig,image/*" multiple hidden></label>
       <button class="btn big" id="btnDemo" data-en="Try the example">看看示例</button>
       <button class="btn big" id="btnHistoryStart" data-en="Open a recent project">打开历史项目</button>
-      <p class="hint d-only" id="offlineDownload"><a href="https://github.com/poplarity/GelFigure/releases/download/v0.6.16/GelFigure-v0.6.16.html" data-en="Download for offline use — one HTML file">下载离线版：只需一个 HTML 文件</a><br><span data-en="Save to your computer, then open in your browser. No installation or extraction.">保存到电脑，用浏览器打开；不用安装、不用解压。</span></p>
+      <div id="presetCard" class="preset-card"></div>
+      <p class="hint d-only" id="offlineDownload"><a href="https://github.com/poplarity/GelFigure/releases/download/v0.6.16/GelFigure-v0.6.16.html" data-en="Download for offline use — one HTML file">下载离线版（单个 HTML 文件）</a></p>
       <button class="updates-start" id="btnUpdatesStart"><span data-app-version></span><span data-en="Release history">更新日志</span></button>
       <div id="draftBox" class="draft hidden">
         <div><span data-en="Your most recent project:">最近一次的项目：</span><b id="draftName"></b><br><span class="muted small" id="draftTime"></span></div>
         <div class="inline"><button class="btn sm primary" id="btnDraftRestore" data-en="Restore">恢复</button><button class="btn sm ghost" id="btnDraftDrop" data-en="Delete cache">删除缓存</button></div>
       </div>
-      <p class="hint d-only" data-en="You can drop several exposures of the same gel at once; the best one is picked automatically.">可以一次拖入同一块胶的多张不同曝光，自动挑出最合适的一张。</p>
-      <p class="hint m-only" data-en="You can pick several exposures of the same gel at once; the best one is chosen automatically.">可以一次选择同一块胶的多张不同曝光，自动挑出最合适的一张。</p>
-      <p class="privacy" data-en="Images are processed only in this browser and never uploaded.">图片只在本机浏览器处理，不会上传。</p>
+      <p class="hint" data-en="Select multiple exposures at once to keep the best one automatically.">可一次选择多张不同曝光，自动挑选最佳一张。</p>
+      <p class="privacy" data-en="Images stay in this browser and are never uploaded.">图片只在本机浏览器处理，不会上传。</p>
       <p class="hint storage-note hidden" data-en="Preference storage is unavailable; editing and export still work. Check the separate marker-library cache status. Save a project before closing.">偏好存储不可用，仍可编辑和导出；Marker 库是否保存成功请看其缓存状态。关闭前请保存项目。</p>
     </div>
 
@@ -141,9 +143,9 @@
           <label class="switch"><input id="laneLinked" type="checkbox" checked><span data-en="Link end-lane spacing">首尾等距联动</span></label>
           <p class="hint" data-en="Set the count or press Enter to keep only this crop, numbered from 1. Includes marker and empty lanes.">修改条数或按回车后，仅保留框内泳道并从 1 编号，包含 Marker 和空道。</p>
           <button class="btn sm primary" id="btnRedetectCrop" data-en="Re-detect lanes + markers in crop">框内重新识别泳道和 Marker</button>
-          <p class="hint" data-en="Rebuilds lanes in the crop from 1 and clears old outside guides. Keeps confirmed in-crop markers and anchors; undo is available.">按红框重建泳道，从 1 编号并清理框外旧标记；保留框内已确认的 Marker 和定位点，可撤销。</p>
+          <p class="hint" data-en="Rebuilds in-crop lanes from 1; keeps confirmed markers and anchors.">按红框重建泳道并保留已确认的 Marker；可撤销。</p>
         </div>
-        <p class="hint" data-en="Drag the red box directly to change the figure crop.">出图范围直接拖动原图上的红框调整。</p>
+        <p class="hint" data-en="Drag red edges to resize, or drag the ✥ Move box handle (or Shift+drag inside) to shift the crop.">拖红框边角改大小；拖顶边「✥ 移动框」或按住 Shift 拖框内可保持尺寸整体平移。</p>
 
         <div class="suggest hidden" id="emptyBar">
           <div id="emptyText"></div>
@@ -174,13 +176,26 @@
       <!-- marker -->
       <section class="sec" id="markerSection">
         <div class="sec-head"><span class="sec-n">3</span>Marker<span class="sec-status" id="stMarker"></span></div>
-        <p class="lead" data-en="Check the lane and ladder below. Wrong band positions? Use Review bands to correct them on the image.">先核对泳道和型号；条带位置不对时，点“核对条带”在原图上修正。</p>
+        <p class="lead" data-en="Check the lane and ladder below. Bands misaligned? Open Review bands and mark the first &amp; last band to auto-align the rest.">先核对泳道和型号；条带对不上时，点“核对条带”标出首尾 2 条带即可自动对齐其余全部。</p>
+        <div class="marker-fav-bar" id="markerFavBar">
+          <div class="marker-fav-row">
+            <span class="marker-fav-text" id="markerFavText"></span>
+            <button type="button" class="btn sm ghost" id="btnFavManage" data-en="Star common…">星标常用…</button>
+          </div>
+          <div class="marker-fav-actions">
+            <button type="button" class="btn sm hidden" id="btnRedetectFav" data-en="Re-detect with starred">按常用重新识别</button>
+            <button type="button" class="btn sm ghost" id="btnMarkerPreset" data-en="Lab presets…">实验室预设…</button>
+          </div>
+        </div>
         <div id="markerList"></div>
         <div class="field inline">
           <button class="btn sm" id="btnAddMarker" data-en="Pick a marker lane">点选 Marker 泳道</button>
         </div>
-        <details class="adv"><summary data-en="Find markers automatically">自动查找 Marker</summary><p class="hint" data-en="Use this if a marker was missed. Your manual lane and band choices are kept.">漏识别时可重新查找，保留手动指定的泳道和条带。</p><button class="btn sm" id="btnAutoMarkers" data-en="Find markers in the crop">查找框内 Marker</button></details>
-        <button class="btn sm ghost" id="btnMarkerLib" data-en="Manage marker library…">Marker 库管理…</button>
+        <details class="adv"><summary data-en="More options">更多识别选项</summary><p class="hint" data-en="Re-run automatic detection inside the red box while keeping manual lane and band anchors.">在红框内重新自动查找（优先按星标型号），保留手动指定的泳道和条带。</p><button class="btn sm" id="btnAutoMarkers" data-en="Find markers in the crop">查找框内 Marker</button></details>
+        <div class="field inline">
+          <button class="btn sm" id="btnCustomLadder" data-en="+ Custom ladder">＋ 自定义型号</button>
+          <button class="btn sm ghost" id="btnMarkerLib" data-en="Manage library…">Marker 库管理…</button>
+        </div>
         <p class="hint" id="ladderCacheStatus" role="status" aria-live="polite"></p>
       </section>
 
@@ -189,12 +204,12 @@
         <div class="sec-head"><span class="sec-n">4</span><span data-en="Annotations">标注</span> <span class="h3-note" data-en="optional">可选</span></div>
         <div class="tools">
           <button class="tool" id="btnAddGroup"><span class="ti">⎴</span><span data-en="Group line">分组横线</span><small class="d-only" data-en="Drag across lane names on the figure">在成图上拖过几个泳道名</small><small class="m-only" data-en="Tap the first and last lane names">依次点首尾两个泳道名</small></button>
-          <button class="tool" id="btnAddArrow"><span class="ti">◀</span><span data-en="Target band">目标条带</span><small data-en="Click a band; its size is estimated">点一下条带，自动标大小</small></button>
+          <button class="tool" id="btnAddArrow"><span class="ti">◀</span><span data-en="Size arrow">分子量指示</span><small data-en="Mark a band &amp; show size">标记条带并标注大小</small></button>
           <button class="tool" id="btnAddCond"><span class="ti">±</span><span data-en="Condition row">条件行</span><small data-en="+ / − matrix">+ / − 矩阵</small></button>
           <button class="tool" id="btnAddBox"><span class="ti">⬚</span><span data-en="Region box">区域框</span><small data-en="Frame bands; optional zoom inset">框出条带，可放大展示</small></button>
           <button class="tool" id="btnAddBracket"><span class="ti">]</span><span data-en="Side bracket">侧边括号</span><small data-en="A size range: smear, (Ub)n, dimer">一段区域：拖尾、多聚体</small></button>
           <button class="tool" id="btnAddLabel"><span class="ti">T</span><span data-en="Side text">侧边文字</span><small data-en="Stain, antibody, exposure">染色、抗体、曝光时间</small></button>
-          <button class="tool" id="btnAddNote"><span class="ti">T</span><span data-en="Free text box">自由文本框</span><small data-en="Place it, then drag it anywhere on the gel">点胶图放置，之后可自由拖动</small></button>
+          <button class="tool" id="btnAddNote"><span class="ti">T</span><span data-en="In-gel text box">胶内文本框</span><small data-en="Place inside the gel; drag &amp; add arrow">点胶内放置，可拖动和加箭头</small></button>
         </div>
         <div id="annoList" class="list"></div>
       </section>
@@ -223,7 +238,7 @@
           </div>
           <p class="hint" data-en="Lane names stay next to the gel; condition rows stack above them. Tick the box to put the condition matrix nearest the gel instead (lane names above it).">泳道名紧贴胶图，条件行依次叠在泳道名上方。勾选后改为条件矩阵贴近胶图、泳道名在其上方。</p>
           <div class="field inline">
-            <label class="inline-label"><span data-en="Numbering">编号</span> <select id="laneNumberMode" style="width:auto"><option value="well" data-en="By well">按加样孔号</option><option value="seq" data-en="In figure order">按图中顺序</option></select></label>
+            <label class="inline-label"><span data-en="Numbering">编号</span> <select id="laneNumberMode" style="width:auto"><option value="well" data-en="By well">按加样孔号</option><option value="seq" data-en="In figure order">按图中顺序</option><option value="sample" data-en="Samples from 1 (skip markers)">跳过 Marker 从 1 编号</option></select></label>
             <label class="inline-label"><span data-en="Panel letter">面板字母</span> <input type="text" id="panelLetter" maxlength="2" class="num" placeholder="a"></label>
           </div>
           <button class="btn sm ghost" id="btnResetLayout" data-en="Reset layout">重置版式</button>
@@ -359,8 +374,9 @@
     <button class="sheet-item" data-m="openProj"><span class="si-ic">⧉</span><span class="si-tx"><span data-en="Open project…">打开项目…</span><small data-en=".gelfig file with the original image and all annotations">.gelfig 文件，含原图和全部标注</small></span></button>
     <button class="sheet-item" data-m="saveProj"><span class="si-ic">↓</span><span class="si-tx"><span data-en="Save project">保存项目</span><small data-en="Continue on any device">换设备也能接着做</small></span></button>
     <div class="sheet-sep"></div>
-    <button class="sheet-item" data-m="saveTpl"><span class="si-ic">✎</span><span class="si-tx"><span data-en="Save style">保存样式</span><small data-en="Lane names, markers, groups, layout — reuse for similar gels">泳道名、Marker、分组、版式，下次同类胶一键套用</small></span></button>
+    <button class="sheet-item" data-m="saveTpl"><span class="si-ic">✎</span><span class="si-tx"><span data-en="Save style">保存样式</span><small data-en="Names, markers, groups &amp; layout only (no image)">仅保存泳道名、Marker、分组和版式（不含原图）</small></span></button>
     <button class="sheet-item" data-m="loadTpl"><span class="si-ic">⤓</span><span class="si-tx"><span data-en="Apply style…">载入样式…</span></span></button>
+    <button class="sheet-item" data-m="presets"><span class="si-ic">★</span><span class="si-tx"><span data-en="Lab presets">实验室预设</span><small data-en="Default markers (built-in or custom) &amp; figure style">常用 Marker（内置或自定义）与默认成图风格</small></span></button>
     <div class="sheet-sep"></div>
     <button class="sheet-item" data-m="help"><span class="si-ic">?</span><span class="si-tx"><span data-en="How to use">使用说明</span></span></button>
     <button class="sheet-item" data-m="updates"><span class="si-ic">↻</span><span class="si-tx"><span data-en="Release history">更新日志</span><small data-app-version></small></span></button>
@@ -467,7 +483,7 @@
     <li><b>Try detection again</b>: “Re-detect lanes + markers in crop” runs both stages inside the red frame, keeping confirmed marker choices and manual anchors. Removed marker roles are not re-added. Simply moving the crop does not reclassify lanes.</li>
     <li><b>Text sizes / marker labels</b>: use “Fonts &amp; sizes” above the figure, click a marker number, or double-click an existing marker lane on the raw image. Drag the panel title to move it aside. Marker controls stay open for show/hide and delete. Hiding preserves calibration; deleting removes the anchor too. Undo or re-position the band to restore a deleted mark.</li>
     <li><b>Lane-name rotation</b>: use “Name angle” above the figure. Auto keeps the existing layout rule; presets, the slider or numeric input set 0–90° for all lane names. Choose Auto to restore it. The angle is included in projects, styles and exports.</li>
-    <li><b>Individual names and text formatting</b>: click a lane name and select text for Upright, Italic, x² or x₂. With no selection the whole name is formatted; click x²/x₂ again to restore the baseline. Clear removes local formatting and follows the shared face. Ctrl/⌘+Z undoes edits while typing. Shared size/angle settings remain the default; enable “Individual lane settings” only when needed, and untick to follow shared settings again.</li>
+    <li><b>Individual names, line breaks and text formatting</b>: click a lane name, press <code>Shift+Enter</code> (or click <b>↵ New line</b>) for multi-line names, and select text for Upright, Italic, x² or x₂. With no selection the whole name is formatted; click x²/x₂ again to restore the baseline. Clear removes local formatting and follows the shared face. Ctrl/⌘+Z undoes edits while typing. Shared size/angle settings remain the default; enable “Individual lane settings” only when needed, and untick to follow shared settings again.</li>
     <li><b>Region box</b>: drag a rectangle on the image; optionally show it enlarged beside the figure. <b>Side bracket</b>: drag over a size range (smear, (Ub)n). <b>Side text</b>: stain, antibody or exposure beside or below the gel; drag it along the edge (or use the position slider) to clear other labels. A target band can also be marked <code>*</code> (non-specific), <code>#</code> or <code>†</code>.</li>
     <li><b>A marker band is wrong</b>: check its lane and use the searchable ladder chooser; Apply and detect changes only that Marker. Open Review bands, choose a size and click its actual band on the image, then Done. Drag yellow lines to fine-tune (Alt disables snapping). Model previews do not change the figure. Favourites, custom models and backups are in Manage marker library; choose the target lane explicitly when saving a custom model for use. The diagram is schematic, not measured migration; predicted unmatched bands start hidden.</li>
     <li><b>Rotation</b>: annotations rotate with the image. Use the grid to judge by eye.</li>
@@ -479,7 +495,7 @@
     <li>Removed lanes get a splice mark; never splice different gels into one panel.</li>
     <li>Also export the uncropped image and the original file for the supplement.</li>
   </ul>
-  <p class='muted small d-only'>Shortcuts: Ctrl+Z undo · Ctrl+Shift+Z redo · Space+drag pan · wheel zoom · H remove/restore lane · Esc cancel</p>
+  <p class='muted small d-only'>Shortcuts: Ctrl+Z undo · Ctrl+Shift+Z redo · Shift+Enter new line · Shift+drag box move crop · Space+drag pan · wheel zoom · H remove/restore lane · Esc cancel</p>
   <p class='muted small'>Open source (MIT): <a href='https://github.com/poplarity/GelFigure' target='_blank' rel='noopener'>github.com/poplarity/GelFigure</a> — bug reports and ladder additions welcome.</p>">
   <h3>离线使用：只下载一个文件</h3>
   <p>下载 <a href="https://github.com/poplarity/GelFigure/releases/download/v0.6.16/GelFigure-v0.6.16.html">GelFigure-v0.6.16.html</a>，保存到电脑，双击用浏览器打开即可。不用安装、不用解压。仓库里的 index.html 单独下载不包含完整工具。</p>
@@ -494,7 +510,7 @@
   </ol>
   <h3>常用操作</h3>
   <ul>
-    <li><b>只出一部分泳道</b>：直接在原图上拖红框，裁切保留泳道名称和 Marker 选择。</li>
+    <li><b>只出一部分泳道</b>：拖红框边角调整范围，拖顶边“✥ 移动框”或按住 <code>Shift</code> 拖框内可保持同样大小整体平移（适合上下双排胶）；裁切保留泳道名称和 Marker 选择。</li>
     <li><b>剪掉中间某条泳道</b>：在原图上选中后按 <code>H</code>（或取消"显示"），会自动加拼接间隙，图注中需说明。</li>
     <li><b>分组横线</b>：在成图上从一个泳道名拖到另一个泳道名。</li>
     <li><b>目标条带箭头</b>：点"目标条带"，再点那条带；大小按 Marker 估算，超出 Marker 范围会标 ≈。</li>
@@ -503,7 +519,7 @@
     <li><b>重新识别</b>：“框内重新识别泳道和 Marker”一次完成两个步骤，保留手动确认的 Marker 和定位点，不重新添加已取消的 Marker；单纯拖裁切框不会重新分类。</li>
     <li><b>字号 / Marker 显示</b>：成图上方“字体与字号”统一设置，也可点 Marker 数字或双击原图中已有的 Marker 泳道；面板可按住标题拖动移开。支持显示、隐藏和删除且不会自动收起。隐藏仍保留校准，删除同时移除定位点；可撤销或重新定位恢复。</li>
     <li><b>泳道名旋转</b>：点成图上方“泳道名角度”。默认自动沿用原有排版规则；可选预设、拖动滑块或输入 0–90°，对所有泳道名生效。选回“自动”即可恢复，角度会随项目、样式和导出保存。</li>
-    <li><b>单个名称与局部格式</b>：点泳道名，选中文字可设正体、斜体、上标、下标；未选中则作用于整段，再点一次上/下标可恢复基线。“清除格式”恢复统一字形，输入时可用 Ctrl/⌘+Z 撤销。默认统一字号与角度，按需开启“此泳道单独设置”，取消勾选即可恢复统一。</li>
+    <li><b>单个名称、换行与局部格式</b>：点泳道名，按 <code>Shift+Enter</code> 或点工具栏“<b>↵ 换行</b>”可手动分行；选中文字可设正体、斜体、上标、下标；未选中则作用于整段，再点一次上/下标可恢复基线。“清除格式”恢复统一字形，输入时可用 Ctrl/⌘+Z 撤销。默认统一字号与角度，按需开启“此泳道单独设置”，取消勾选即可恢复统一。</li>
     <li><b>区域框</b>：在原图上拖出矩形，可选在成图旁放大展示。<b>侧边括号</b>：在原图上拖过一段区域（拖尾、多聚体）。<b>侧边文字</b>：染色方法、抗体、曝光时间，放在胶图侧边或下方；可拖动（或用位置滑杆）沿胶边移动，避开其它文字。目标条带也可标成 <code>*</code>（非特异条带）、<code>#</code> 或 <code>†</code>。</li>
     <li><b>Marker 条带不对</b>：先核对泳道，再点型号搜索预览；“应用并识别”只改这一个 Marker。打开“核对条带”，选大小、点原图实际条带，最后点“完成”；拖黄线微调，Alt 关闭吸附。常用、自定义和备份在“Marker 库管理”；自定义型号默认仅保存，使用时需明确选择目标泳道。图例仅作示意；未匹配到的预测条带默认隐藏。</li>
     <li><b>旋转</b>：标注会跟着图一起转；可打开参考网格目测。</li>
@@ -515,7 +531,7 @@
     <li>剪除泳道会自动加拼接分隔；不同凝胶不可拼进同一面板。</li>
     <li>建议同时导出"未裁切图"和"原始数据"放补充材料。</li>
   </ul>
-  <p class="muted small d-only">快捷键：Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · 空格+拖动 平移 · 滚轮 缩放 · H 剪除/恢复泳道 · Esc 取消当前操作</p>
+  <p class="muted small d-only">快捷键：Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · Shift+Enter 换行 · Shift+拖框内 平移红框 · 空格+拖动 平移画布 · 滚轮 缩放 · H 剪除/恢复泳道 · Esc 取消当前操作</p>
   <p class="muted small">开源（MIT）：<a href="https://github.com/poplarity/GelFigure" target="_blank" rel="noopener">github.com/poplarity/GelFigure</a> —— 欢迎反馈问题、补充 Ladder 型号。</p>
   </div>
 </div></div>
@@ -524,10 +540,11 @@
   <button class="dlg-x" id="btnMarkerLibClose" title="关闭" data-en-title="Close">×</button>
   <h3 id="markerLibTitle" data-en="Marker library">Marker 库管理</h3>
         <details class="adv" id="favAdv">
-          <summary><span data-en="Ladders we use">我们实验室常用的型号</span><span class="h3-note" id="favNote"></span></summary>
-          <p class="hint" style="margin-top:2px" data-en="Tick the ladders your lab actually buys. Detection prefers them, and still says so when it has to pick another one that fits better.">勾选你们实验室实际在用的型号。自动识别会优先选它们；确实不吻合时会换成更吻合的型号并提示你。</p>
+          <summary><span data-en="Starred common ladders (prioritised)">星标常用型号（优先识别）</span><span class="h3-note" id="favNote"></span></summary>
+          <p class="hint" style="margin-top:2px" data-en="Star the ladders your lab buys. Auto-detection uses starred ladders first to identify marker lanes and match bands, falling back if none fits.">勾选实验室常用的型号（★）。自动识别会优先用已星标型号判断哪个泳道是 Marker 并匹配条带；确实不吻合时再回退全库。</p>
           <div id="favList" class="list"></div>
-          <label class="switch"><input type="checkbox" id="onlyFav"><span data-en="Use only these (falls back to all if none fits)">只用勾选的型号（都不吻合时自动回退全库）</span></label>
+          <label class="switch"><input type="checkbox" id="onlyFav"><span data-en="Use only these (falls back to all if none fits)">只用星标的型号（都不吻合时自动回退全库）</span></label>
+          <div id="favApplyBar" class="marker-fav-apply hidden"><span data-en="Starred list updated">常用型号已更新</span><button type="button" class="btn sm primary" id="btnFavApplyRedetect" data-en="Re-detect current gel">按常用重新识别当前胶图</button></div>
         </details>
         <details class="adv" id="customLadderAdv">
           <summary data-en="Custom ladder">自定义 Ladder</summary>
@@ -546,6 +563,141 @@
     <input type="file" id="ladderLibraryInput" accept=".json,application/json" hidden>
   </div>
   <div class="actions"><button class="btn sm primary" id="btnMarkerLibDone" data-en="Done">完成</button></div>
+</div></div>
+
+<div id="presetDlg" class="dlg hidden"><div class="dlg-body preset-body" role="dialog" aria-modal="true" aria-labelledby="presetDlgTitle">
+  <button class="dlg-x" id="btnPresetClose" title="关闭" data-en-title="Close">×</button>
+  <h3 id="presetDlgTitle" data-en="Lab default presets">实验室默认预设</h3>
+  <p class="hint" data-en="Choose your lab’s common markers and preferred figure settings once. They stay cached in this browser and are applied automatically every time you import a gel.">选好实验室常用 Marker 与常用绘图参数，缓存在当前浏览器长久生效；以后每次导入胶图都会自动按你的预设识别与排版。</p>
+
+  <section class="preset-step">
+    <div class="preset-step-head"><span class="step-n">1</span><b data-en="Common markers (used first on every import)">常用 Marker（导图时优先按此识别）</b></div>
+    <div class="seg full" id="presetGelSeg">
+      <button type="button" data-pkind="dna" id="presetTabDna">DNA 胶 (bp)</button>
+      <button type="button" data-pkind="protein" id="presetTabProt">蛋白胶 (kDa)</button>
+    </div>
+    <div id="presetFavChips" class="preset-chips"></div>
+    <div class="field"><input type="search" id="presetLadderSearch" placeholder="搜索品牌、货号或条带，如 Yeasen / DL2000 / 26616…" data-en-placeholder="Search brand, catalogue no. or band size…"></div>
+    <div id="presetLadderList" class="list preset-list"></div>
+
+    <details class="adv preset-custom-box" id="presetCustomAdv">
+      <summary data-en="Can’t find your marker? Build a custom marker visually (auto-starred)">找不到你用的 Marker？点选条带自定义（自动设为常用）</summary>
+      <p class="hint" id="presetCustomHint" data-en="Pick a close template or tap common band sizes like building blocks — no comma syntax needed.">可先选一个相近型号微调，或像点菜一样点选常见条带（无需手打逗号格式），保存后自动加入常用并长久生效。</p>
+      <div class="preset-custom-top">
+        <label class="preset-field"><span data-en="Start from a similar model (optional)">基于相近型号微调（可选）</span>
+          <select id="presetCopyBase"></select>
+        </label>
+        <label class="preset-field"><span data-en="Marker name">起个名字</span>
+          <input type="text" id="presetCustomName" placeholder="如 诺唯赞 DL2000 / 实验室 40 kDa" data-en-placeholder="e.g. Vazyme DL2000 / Lab 40 kDa">
+        </label>
+      </div>
+      <div class="preset-palette-label" data-en="Tap common sizes to add or remove">点选常见条带（点亮 = 包含，再点取消）：</div>
+      <div id="presetBandPalette" class="preset-band-palette"></div>
+      <div class="field inline preset-single-row">
+        <input type="text" id="presetSingleBand" placeholder="其他大小（输一个数按回车），如 1250 或 43" data-en-placeholder="Other size (type one number + Enter), e.g. 1250 or 43" style="flex:1">
+        <button type="button" class="btn sm" id="btnPresetAddBand" data-en="+ Add band">＋ 添加</button>
+        <button type="button" class="btn sm ghost" id="btnPresetClearBands" data-en="Clear">清空</button>
+      </div>
+      <div class="preset-builder-preview">
+        <div class="preset-selected-wrap">
+          <div class="preset-selected-head"><span id="presetSelectedCount"></span></div>
+          <div id="presetSelectedBands" class="preset-chips"></div>
+        </div>
+        <div id="presetMiniDiagram" class="preset-mini-diagram" aria-hidden="true"></div>
+      </div>
+      <details class="preset-paste-more" id="presetPasteMore">
+        <summary data-en="Or paste a full list of sizes…">或直接粘贴一整串条带大小…</summary>
+        <div class="field"><input type="text" id="presetCustomSizes" placeholder="如 2000, 1000, 750, 500, 250, 100（支持 bp / kb / kDa）" data-en-placeholder="e.g. 2000, 1000, 750, 500, 250, 100 (bp / kb / kDa)"></div>
+      </details>
+      <p class="hint" id="presetCustomParse" role="status" aria-live="polite"></p>
+      <button type="button" class="btn sm primary" id="btnPresetAddCustom" data-en="Save &amp; star this marker">保存并设为常用</button>
+    </details>
+
+    <label class="switch mt-sm"><input type="checkbox" id="presetOnlyFav" checked><span data-en="Prefer starred markers first (automatically falls back to all if none fits)">优先限定在常用型号中识别（完全不吻合时仍自动回退全库）</span></label>
+  </section>
+
+  <section class="preset-step">
+    <div class="preset-step-head"><span class="step-n">2</span><b data-en="Default figure &amp; layout preferences">常用绘图与排版偏好</b></div>
+    <div class="preset-grid">
+      <label class="preset-field"><span data-en="Figure font">成图字体</span>
+        <select id="presetFont">
+          <option value="Arial">Arial</option>
+          <option value="Times New Roman">Times New Roman</option>
+          <option value="Helvetica">Helvetica</option>
+          <option value="Calibri">Calibri</option>
+          <option value="Cambria">Cambria</option>
+        </select>
+      </label>
+      <label class="preset-field"><span data-en="Base font size (pt)">基础字号 (pt)</span>
+        <input type="number" id="presetFontPt" min="4" max="14" step="0.5" value="7">
+      </label>
+      <label class="preset-field"><span data-en="Export DPI">默认分辨率</span>
+        <select id="presetDpi"><option value="300">300 dpi</option><option value="600" selected>600 dpi</option><option value="1200">1200 dpi</option></select>
+      </label>
+      <label class="preset-field"><span data-en="Default figure width">默认图宽</span>
+        <select id="presetWidth">
+          <option value="auto" data-en="Auto by lanes">自动（按泳道数）</option>
+          <option value="85" data-en="Single column 85 mm">单栏 85 mm</option>
+          <option value="120" data-en="1.5 columns 120 mm">1.5 栏 120 mm</option>
+          <option value="180" data-en="Double column 180 mm">双栏 180 mm</option>
+        </select>
+      </label>
+      <label class="preset-field"><span data-en="DNA marker units">DNA Marker 单位</span>
+        <select id="presetDnaUnit">
+          <option value="bp">bp</option>
+          <option value="kb">kb</option>
+          <option value="auto" data-en="Auto (bp / kb)">自动（bp / kb）</option>
+          <option value="bp-inline" data-en="bp on every band">每条带标 bp</option>
+          <option value="kb-inline" data-en="kb on every band">每条带标 kb</option>
+          <option value="none" data-en="Numbers only (no unit)">不显示单位</option>
+        </select>
+      </label>
+      <label class="preset-field"><span data-en="Protein marker units">蛋白 Marker 单位</span>
+        <select id="presetProtUnit">
+          <option value="kDa">kDa</option>
+          <option value="kDa-inline" data-en="kDa on every band">每条带标 kDa</option>
+          <option value="none" data-en="Numbers only (no unit)">不显示单位</option>
+        </select>
+      </label>
+      <label class="preset-field"><span data-en="Lane-name angle">泳道名角度</span>
+        <select id="presetAngle">
+          <option value="auto" data-en="Auto (default)">自动（默认）</option>
+          <option value="0" data-en="0° · horizontal">0° · 水平</option>
+          <option value="30">30°</option>
+          <option value="45">45°</option>
+          <option value="60">60°</option>
+          <option value="90" data-en="90° · vertical">90° · 竖直</option>
+        </select>
+      </label>
+      <label class="preset-field"><span data-en="Lane numbering">泳道编号</span>
+        <select id="presetLaneNum">
+          <option value="off" data-en="Off">不显示</option>
+          <option value="well" data-en="By well">按加样孔号</option>
+          <option value="seq" data-en="In figure order">按图中顺序</option>
+          <option value="sample" data-en="Samples from 1 (skip markers)">跳过 Marker 从 1 编号</option>
+        </select>
+      </label>
+      <label class="preset-field"><span data-en="Splice mark">剪除泳道拼接</span>
+        <select id="presetSplice">
+          <option value="gap" data-en="White gap">白色缝隙</option>
+          <option value="line" data-en="Thin line">细分隔线</option>
+        </select>
+      </label>
+    </div>
+    <div class="field inline wrap mt-sm">
+      <label class="switch"><input type="checkbox" id="presetFrame"><span data-en="Gel border frame">胶图边框</span></label>
+      <label class="switch"><input type="checkbox" id="presetItalic"><span data-en="Italic lane names">泳道名默认斜体</span></label>
+      <label class="switch"><input type="checkbox" id="presetNamesAbove"><span data-en="Lane names above conditions">泳道名在条件行上方</span></label>
+    </div>
+  </section>
+
+  <p class="hint" id="presetCacheStatus" role="status" aria-live="polite"></p>
+  <div class="preset-footer">
+    <button type="button" class="btn sm ghost" id="btnPresetReset" data-en="Reset defaults">恢复默认</button>
+    <span class="flex"></span>
+    <button type="button" class="btn sm" id="btnPresetSave" data-en="Save presets">保存预设</button>
+    <button type="button" class="btn sm primary hidden" id="btnPresetSaveApply" data-en="Save &amp; apply to current gel">保存并应用到当前图</button>
+  </div>
 </div></div>
 
 <div id="preflightDlg" class="dlg hidden"><div class="dlg-body pf">

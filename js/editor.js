@@ -85,6 +85,16 @@
       const p = toScr(hx, hy);
       roundRect(ctx, p.x - hs, p.y - hs, 2 * hs, 2 * hs, 2.5); ctx.fill(); ctx.stroke();
     }
+    const mg = cropMoveRect();
+    if (mg) {
+      const active = (hover && hover.type === 'cropmove') || (drag && drag.h.type === 'cropmove');
+      ctx.fillStyle = active ? '#ff4d4f' : 'rgba(255,255,255,.92)';
+      ctx.strokeStyle = '#ff4d4f'; ctx.lineWidth = active ? 1.5 : 1.1;
+      roundRect(ctx, mg.x, mg.y, mg.w, mg.h, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = active ? '#fff' : '#d9363e';
+      ctx.font = '600 10.5px -apple-system, Segoe UI, Arial, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(mg.label, mg.x + mg.w / 2, mg.y + mg.h / 2 + 3.6);
+    }
 
     const half = S.laneHalfW;
     ctx.font = '600 11px -apple-system, Segoe UI, Arial, sans-serif';
@@ -107,7 +117,8 @@
       const nb = S.lanes.length > 1 ? Math.abs((S.lanes[i + 1] || S.lanes[i - 1]).x - l.x) * view.s : 999;
       let lab = String(i + 1) + (end ? ' ↔' : isM ? ' M' : '');
       if (l.name) {
-        const full = isM && l.name === 'M' && !end ? lab : lab + ' ' + trunc(l.name.replace(/\*/g, ''), 12);
+        const cleanName = l.name.replace(/\*/g, '').replace(/\s*\n\s*/g, ' ');
+        const full = isM && cleanName === 'M' && !end ? lab : lab + ' ' + trunc(cleanName, 12);
         if (sel || ctx.measureText(full).width + 12 < nb) lab = full;
       }
       const tw = ctx.measureText(lab).width + 12;
@@ -141,6 +152,10 @@
         ctx.setLineDash(bd.matched || bd.manual ? [] : [3, 3]);
         ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
         ctx.setLineDash([]);
+        if (bd.manual && (App.mode === 'marker-band' || bd.show)) {
+          ctx.fillStyle = '#2f6feb'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(right ? x0 : x1, y, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
         if (bd.show || hov) {
           const txt = App.fmtSize(bd.bp);
           const tx = right ? x1 + 5 : x0 - 5, ty = y + 3.8;
@@ -154,6 +169,21 @@
         }
       });
     });
+    if (App.mode === 'marker-band' && G.MarkerUI && G.MarkerUI.pendingLabel && G.MarkerUI.pendingLabel()) {
+      const al = G.MarkerUI.activeLane(), ln = S.lanes[al];
+      const lbl = G.MarkerUI.pendingLabel(), step = G.MarkerUI.twoStep();
+      const prefix = step === 1 ? '① ' : step === 2 ? '② ' : '';
+      if (ln && hover && hover.type === 'mark-aim' && hover.snapY != null) {
+        const lx0 = toScr(ln.x - half * 1.6, 0).x, lx1 = toScr(ln.x + half * 1.6, 0).x, hy = toScr(0, hover.snapY).y;
+        ctx.strokeStyle = '#2f6feb'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(lx0, hy); ctx.lineTo(lx1, hy); ctx.stroke(); ctx.setLineDash([]);
+        const tip = prefix + G.L(`点此标为 ${lbl}`, `Set ${lbl}`);
+        ctx.font = '600 11px -apple-system, Segoe UI, Arial, sans-serif';
+        const tw = ctx.measureText(tip).width + 12, px = lx1 + 6 + tw > w - 180 ? lx0 - tw - 6 : lx1 + 6;
+        ctx.fillStyle = '#1d4ed8'; roundRect(ctx, px, hy - 10, tw, 20, 6); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(tip, px + 6, hy + 4);
+      }
+    }
 
     // region boxes and side brackets (teal)
     const TEAL = '#0d9488';
@@ -234,6 +264,18 @@
     const c = App.S.crop, mx = c.x + c.w / 2, my = c.y + c.h / 2;
     return [[c.x, c.y, 'nw'], [mx, c.y, 'n'], [c.x + c.w, c.y, 'ne'], [c.x + c.w, my, 'e'], [c.x + c.w, c.y + c.h, 'se'], [mx, c.y + c.h, 's'], [c.x, c.y + c.h, 'sw'], [c.x, my, 'w']];
   }
+  function cropMoveRect() {
+    const c = App.S && App.S.crop;
+    if (!c) return null;
+    const a = toScr(c.x, c.y), b = toScr(c.x + c.w, c.y + c.h);
+    const sw = b.x - a.x, sh = b.y - a.y;
+    if (sw < 72 || sh < 46) return null;
+    const wide = sw >= 135;
+    const label = wide ? G.L('✥ 移动框', '✥ Move box') : '✥';
+    const w = wide ? (coarse.matches ? 72 : 64) : (coarse.matches ? 28 : 24);
+    const h = coarse.matches ? 22 : 17;
+    return { x: (a.x + b.x) / 2 - w / 2, y: a.y + (coarse.matches ? 10 : 8), w, h, label };
+  }
 
   function bandHit(p,tol) {
     const S=App.S;
@@ -248,6 +290,8 @@
     const c = S.crop, p = toImg(sx, sy), tol = (hit || HIT) / view.s;
     if (spaceDown) return { type: 'pan' };
     for (const [hx, hy, k] of handles()) if (Math.abs(p.x - hx) <= tol * 1.3 && Math.abs(p.y - hy) <= tol * 1.3) return { type: 'crop', k };
+    const mg = cropMoveRect();
+    if (mg && sx >= mg.x - 3 && sx <= mg.x + mg.w + 3 && sy >= mg.y - 3 && sy <= mg.y + mg.h + 3) return { type: 'cropmove' };
     // the lane number chips above the crop pick (and drag) their lane: easier to hit than a 1 px line
     const chipY = Math.max(12, toScr(c.x, c.y).y - 14);
     if (S.lanes.length && Math.abs(sy - chipY) <= 9 + ((hit || HIT) - HIT) / 2) {
@@ -351,7 +395,11 @@
   // one-tap tools: place a target-band arrow / add a lane where the image was tapped
   function tapAction(mode, p, free) {
     const c = App.S.crop;
-    if (p.y < c.y || p.y > c.y + c.h) return;
+    if (p.y < c.y || p.y > c.y + c.h) {
+      if (G.UI && (mode === 'arrow' || mode === 'note' || mode === 'note-arrow' || mode === 'marker-band'))
+        G.UI.toast(G.L('请点在红框内的凝胶条带上', 'Click on a band inside the red crop box'));
+      return;
+    }
     if (mode === 'marker-band') { G.MarkerUI.point(p.x,p.y,free); return; }
     if (mode === 'arrow') { if (App.placeArrow) App.placeArrow(p.x, p.y); return; }
     if (mode === 'note' || mode === 'note-arrow') { if (App.placeNote) App.placeNote(mode, p.x, p.y); return; }
@@ -448,7 +496,12 @@
         cv.style.cursor = 'crosshair'; draw();
         return;
       }
-      if (App.mode==='marker-band'){const h=bandHit(toImg(sx,sy),HIT/view.s);hover=h;cv.style.cursor=h?'ns-resize':'crosshair';draw();return;}
+      if (App.mode==='marker-band'){
+        const p=toImg(sx,sy),h=G.MarkerUI?.pendingSize()?null:bandHit(p,HIT/view.s);
+        const snapY=!h&&G.MarkerUI?.pendingSize()?G.MarkerUI.snapPreview?.(p.x,p.y,e.altKey):null;
+        hover=h||(snapY!=null?{type:'mark-aim',snapY}:null);
+        cv.style.cursor=h?'ns-resize':'crosshair';draw();return;
+      }
       if (App.mode === 'box' || App.mode === 'bracket' || App.mode === 'lane' || App.mode === 'marker-lane' || App.mode === 'note' || App.mode === 'note-arrow') { cv.style.cursor = 'crosshair'; return; }
       const h = hitTest(sx, sy, e.shiftKey);
       const changed = JSON.stringify(h) !== JSON.stringify(hover);

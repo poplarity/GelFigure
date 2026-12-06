@@ -22,7 +22,13 @@
 
   const WEIGHTS = [400, 500, 600, 700];
   const normalWeight = v => WEIGHTS.includes(+v) ? +v : 400;
-  const normalStyle = style => Object.assign(defaultStyle(), style || {}, { fontFamily: G.Render.fontName(style && style.fontFamily), fontWeight: normalWeight(style && style.fontWeight), labelAngle: G.Render.labelAngle(style && style.labelAngle),laneItalic:style?.laneItalic===true });
+  const normalStyle = style => Object.assign(defaultStyle(), style || {}, {
+    fontFamily: G.Render.fontName(style && style.fontFamily),
+    fontWeight: normalWeight(style && style.fontWeight),
+    labelAngle: G.Render.labelAngle(style && style.labelAngle),
+    laneItalic: style?.laneItalic === true,
+    laneNumberMode: ['well', 'seq', 'sample'].includes(style?.laneNumberMode) ? style.laneNumberMode : 'well'
+  });
 
   /* Side text `at` (0..1 along the gel edge). Absent means centred — and `+null` is 0, so test for a
    * value explicitly rather than with Number.isFinite(+v). */
@@ -46,9 +52,12 @@
   function prefs() { try { return JSON.parse(G.PrefStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function savePrefs() {
     const S = App.S; if (!S) return;
-    const m0 = S.markers[0] || {};
-    const unit = m0.unit || (App.gelKind() === 'protein' ? 'kDa' : App.prefUnit);
-    G.PrefStorage.setItem(PREF_KEY, JSON.stringify(Object.assign(prefs(), { style: S.style, ladderId: m0.ladderId || App.prefLadder, unit, invert: S.levels.invert })));
+    const kind = App.gelKind(), m0 = S.markers[0] || {}, p = prefs();
+    const unit = m0.unit || (kind === 'protein' ? (p.proteinUnit || 'kDa') : (p.dnaUnit || App.prefUnit || 'bp'));
+    const next = Object.assign({}, p, { style: S.style, ladderId: m0.ladderId || App.prefLadder, unit, invert: S.levels.invert });
+    if (kind === 'protein' && m0.unit) next.proteinUnit = m0.unit;
+    else if (kind === 'dna' && m0.unit) next.dnaUnit = m0.unit;
+    G.PrefStorage.setItem(PREF_KEY, JSON.stringify(next));
   }
 
   function busy(on, text) {
@@ -62,6 +71,33 @@
   App.VERSION = '0.6.17-dev';
   App.prefs = prefs;
   App.setPref = function (k, v) { const p = prefs(); p[k] = v; G.PrefStorage.setItem(PREF_KEY, JSON.stringify(p)); };
+  App.saveLabPreset = function (cfg, applyNow) {
+    const p = prefs();
+    const nextStyle = normalStyle(Object.assign({}, p.style || {}, cfg.style || {}));
+    const dnaUnit = ['bp', 'kb', 'auto', 'bp-inline', 'kb-inline', 'none'].includes(cfg.dnaUnit) ? cfg.dnaUnit : (p.dnaUnit || 'bp');
+    const proteinUnit = ['kDa', 'kDa-inline', 'none'].includes(cfg.proteinUnit) ? cfg.proteinUnit : (p.proteinUnit || 'kDa');
+    const next = Object.assign({}, p, {
+      style: nextStyle,
+      dnaUnit,
+      proteinUnit,
+      unit: App.S && App.gelKind() === 'protein' ? proteinUnit : dnaUnit,
+      onlyFavLadders: !!cfg.onlyFavLadders,
+      presetConfigured: true,
+      presetDismissed: false
+    });
+    G.PrefStorage.setItem(PREF_KEY, JSON.stringify(next));
+    App.prefUnit = dnaUnit;
+    App.prefProteinUnit = proteinUnit;
+    if (applyNow && App.S) {
+      const keys = ['fontFamily', 'fontPt', 'dpi', 'labelAngle', 'laneNumbers', 'laneNumberMode', 'frame', 'spliceStyle', 'autoWidth', 'gelWidthMm', 'laneItalic', 'laneNamesAboveConditions'];
+      keys.forEach(k => { App.S.style[k] = nextStyle[k]; });
+      const u = App.gelKind() === 'protein' ? proteinUnit : dnaUnit;
+      App.detectMarkersInCrop(true);
+      App.S.markers.forEach(m => { m.unit = u; });
+      App.commit();
+    }
+    return next;
+  };
 
   // ---------- hashing ----------
   App.sha256 = async function (buffer) {
@@ -147,7 +183,8 @@
     };
     App.invertInherited = p.invert != null;
     App.prefLadder = G.Ladders.get(p.ladderId) ? p.ladderId : 'gr1kbplus';
-    App.prefUnit = p.unit || 'bp';
+    App.prefUnit = p.dnaUnit || p.unit || 'bp';
+    App.prefProteinUnit = p.proteinUnit || (p.unit === 'kDa' || p.unit === 'kDa-inline' || p.unit === 'none' ? p.unit : 'kDa');
     App.loadWarnings = img.warnings || [];
     App._colorStats = img.colorStats || null;
     App.gelDetection = null;
@@ -490,7 +527,11 @@
       const halved = E.dividedPitch(lat.pitch, topPitch);
       if (halved) {
         const lat2 = E.detectLaneLattice(rot, S.bright, S.crop, App.cropMeta, halved);
-        if (lat2 && lat2.centers.length > lat.centers.length) {
+        // only accept a halved pitch when lanes in `lat` were actually running together (not
+        // well-separated with dark gaps) and `lat2` does not split single bands at their centre
+        const merged = !(lat.midRatio < 0.45);
+        const notSplit = !lat2 || !(lat2.midRatio > 0.85 && lat.midRatio < 0.7);
+        if (lat2 && lat2.centers.length > lat.centers.length && merged && notSplit) {
           lat = lat2;
           App.laneNotice = L('相邻泳道挨得很近，已按胶顶部的间距重新排泳道；请核对泳道线是否对齐',
             'Neighbouring lanes run together; lanes were re-spaced using the top of the gel — please check that the lane lines line up');
@@ -738,7 +779,7 @@
     let li = 0, bd = Infinity;
     S.lanes.forEach((l, i) => { const d = Math.abs(l.x - xAbs); if (d < bd) { bd = d; li = i; } });
     const strip = App.bandStrip();
-    const pk = E.detectBands(E.laneProfile(strip, S.bright, S.lanes[li].x, S.laneHalfW));
+    const pk = E.detectBands(E.laneProfile(strip, S.bright, S.lanes[li].x, S.laneHalfW), App.gelKind());
     const vmax = Math.max(0, ...pk.map(p => p.v));
     let best = null, d0 = tolPx || Math.max(8, S.crop.h * 0.025);
     pk.filter(p => p.v >= vmax * 0.08).forEach(p => { const d = Math.abs(p.y + S.crop.y - yAbs); if (d < d0) { d0 = d; best = p.y + S.crop.y; } });
@@ -899,16 +940,17 @@
   App.defaultLadder = kind => (kind === 'protein' ? 'biorad_dual' : 'gr1kbplus');
 
   App.newMarker = function (lane, ladderId) {
-    const kind = App.gelKind();
+    const kind = App.gelKind(), p = prefs();
     const fav = (G.Ladders.favoritesOf(kind)[0] || {}).id;
     const prefOk = G.Ladders.get(App.prefLadder) && G.Ladders.kindOf(G.Ladders.get(App.prefLadder)) === kind ? App.prefLadder : null;
     const def = App.defaultLadder(kind);
     const id = ladderId && G.Ladders.get(ladderId) && G.Ladders.kindOf(G.Ladders.get(ladderId)) === kind ? ladderId : fav || prefOk || def;
-    // the remembered unit belongs to whichever gel type was open last; never carry kDa into a DNA gel
-    const prefUnit = ['kDa', 'kb', 'auto', 'bp-inline', 'kb-inline', 'kDa-inline', 'none'].includes(App.prefUnit) ? App.prefUnit : 'bp';
-    const protein = prefUnit === 'kDa' || prefUnit === 'kDa-inline';
-    const proteinUnit = prefUnit === 'kDa-inline' ? 'kDa-inline' : prefUnit === 'none' ? 'none' : 'kDa';
-    return { lane, ladderId: id, unit: kind === 'protein' ? proteinUnit : (protein ? 'bp' : prefUnit), side: 'auto', bands: [] };
+    // keep DNA and protein units separate so switching gel types never corrupts either preference
+    const rawDna = p.dnaUnit || App.prefUnit || 'bp';
+    const rawProt = p.proteinUnit || App.prefProteinUnit || (App.prefUnit === 'kDa' || App.prefUnit === 'kDa-inline' || App.prefUnit === 'none' ? App.prefUnit : 'kDa');
+    const dnaUnit = ['bp', 'kb', 'auto', 'bp-inline', 'kb-inline', 'none'].includes(rawDna) ? rawDna : 'bp';
+    const proteinUnit = ['kDa', 'kDa-inline', 'none'].includes(rawProt) ? rawProt : 'kDa';
+    return { lane, ladderId: id, unit: kind === 'protein' ? proteinUnit : dnaUnit, side: 'auto', bands: [] };
   };
 
   App.lanePeaks = function (i) {
@@ -1032,33 +1074,40 @@
       const kind = App.gelKind(), mode = kind;
       // prestained protein markers have fewer bands than DNA ladders, so the ladder-lane bar is lower
       const minBands = kind === 'protein' ? 4 : 6;
-      const all = G.Ladders.all(kind), favs = G.Ladders.favoritesOf(kind).map(l => l.id);
+      const all = G.Ladders.all(kind), favs = G.Ladders.favoritesOf(kind).map(l => l.id), favLads = favs.map(G.Ladders.get).filter(Boolean);
+      const minFavBands = favLads.length ? Math.max(4, Math.min(...favLads.map(l => l.sizes.length))) : minBands;
       const h = App._peakCrop.h;
       /* Which lanes are marker lanes? Not simply "the ones with the most bands": on a protein gel a
        * whole-cell lysate lane has more bands than any ladder and some ladder fits a subset of them.
-       * Rank by how completely a ladder explains the lane, and keep only lanes close to the best. */
-      const cand = [];
-      // most promising lanes first, so lanes that can no longer come close are skipped unscored
-      const order = [];
-      // lanes cut out of the figure are never markers
-      for (let i = rg[0]; i <= rg[1]; i++) if (counts[i] >= minBands && !S.lanes[i].hidden && !S.lanes[i].markerExcluded) order.push({ i, ub: E.markerQuality.bound(peaks[i], all) });
-      order.sort((a, b) => b.ub - a.ub);
-      let topQ = 0;
-      for (const { i, ub } of order) {
-        if (ub < Math.max(0.42, topQ - 0.15)) continue;
-        const q = E.markerQuality(peaks[i], all, h, mode, Math.max(0.42, topQ - 0.15));
-        if (q) { cand.push({ i, id: q.id, quality: q.quality, fit: q.score, explained: q.explained }); topQ = Math.max(topQ, q.quality); }
-      }
-      // on a tie the outermost lanes win: a marker is almost always loaded first or last
+       * Rank by how completely a ladder explains the lane, and keep only lanes close to the best.
+       * When the user has starred favourite ladders, score every lane against those favourites first
+       * so marker-lane identification prefers lanes explained by the lab's starred ladders. */
       const fig = App.figureLanes(), edge = i => (i === fig[0] || i === fig[fig.length - 1] ? 0.03 : 0);
-      cand.sort((a, b) => (b.quality + edge(b.i)) - (a.quality + edge(a.i)));
-      const top = cand.length ? Math.max(...cand.map(c => c.quality)) : 0;
-      const picked = [];
-      cand.filter(c => c.quality >= Math.max(0.42, top - 0.15)).forEach(c => {
-        // nobody loads two ladders side by side: neighbouring hits are one lane found twice
-        if (picked.length < 3 && !picked.some(p => Math.abs(p.i - c.i) <= 1)) picked.push(c);
-      });
-      App.markerCandidates = cand;
+      const scoreSet = (lads, bandFloor) => {
+        const out = [], ord = [];
+        if (!lads.length) return { cand: out, picked: [], top: 0 };
+        for (let i = rg[0]; i <= rg[1]; i++) if (counts[i] >= bandFloor && !S.lanes[i].hidden && !S.lanes[i].markerExcluded) ord.push({ i, ub: E.markerQuality.bound(peaks[i], lads) });
+        ord.sort((a, b) => b.ub - a.ub);
+        let topQ = 0;
+        for (const { i, ub } of ord) {
+          if (ub < Math.max(0.42, topQ - 0.15)) continue;
+          const q = E.markerQuality(peaks[i], lads, h, mode, Math.max(0.42, topQ - 0.15));
+          if (q) { out.push({ i, id: q.id, quality: q.quality, fit: q.score, explained: q.explained }); topQ = Math.max(topQ, q.quality); }
+        }
+        out.sort((a, b) => (b.quality + edge(b.i)) - (a.quality + edge(a.i)));
+        const top = out.length ? Math.max(...out.map(c => c.quality)) : 0;
+        const picked = [];
+        out.filter(c => c.quality >= Math.max(0.42, top - 0.15)).forEach(c => {
+          // nobody loads two ladders side by side: neighbouring hits are one lane found twice
+          if (picked.length < 3 && !picked.some(p => Math.abs(p.i - c.i) <= 1)) picked.push(c);
+        });
+        return { cand: out, picked, top };
+      };
+      const favHit = scoreSet(favLads, Math.min(minBands, minFavBands));
+      const allHit = scoreSet(all, minBands);
+      const favPriority = favHit.picked.filter(f => prefs().onlyFavLadders || f.quality + 0.25 >= allHit.top);
+      const picked = favPriority.concat(allHit.picked.filter(a => !favPriority.some(f => Math.abs(f.i - a.i) <= 1)));
+      App.markerCandidates = favHit.cand.length ? favHit.cand.concat(allHit.cand.filter(a => !favHit.cand.some(f => f.i === a.i))) : allHit.cand;
       // "my ladders" get a bonus; without favourites the last used ladder plays that role
       const prefOk = App.prefLadder && G.Ladders.get(App.prefLadder) && G.Ladders.kindOf(G.Ladders.get(App.prefLadder)) === kind;
       const prefer = favs.length ? favs : [prefOk ? App.prefLadder : App.defaultLadder(kind)];
@@ -1075,14 +1124,24 @@
         let picks = null;
         App.ladderNotice = null;
         if (lanes.length) {
-          if (favs.length && prefs().onlyFavLadders) {
-            picks = E.jointLadders(pk, favs.map(G.Ladders.get), h, favs, mode);
+          if (favs.length) {
+            const favPicks = E.jointLadders(pk, favLads, h, favs, mode);
             // never lock in a clearly wrong favourite: a partial fit (e.g. a 100 bp ladder matching the
-            // lower half of a 1 kb ladder) still scores fairly, so compare with the whole library
+            // lower half of a 1 kb ladder) leaves many actual gel peaks unexplained. When the starred
+            // ladder already explains most observed peaks, keep it instead of switching to a shorter list.
             const full = E.jointLadders(pk, all, h, favs, mode);
-            if (full && (!picks || picks.score < 0.55 || full.score > picks.score + 0.08)) {
-              picks = full; App.ladderNotice = L(`常用型号都不吻合，已改用：${full.map(p => G.Ladders.get(p.id).name).join('、')}`, `None of your favourite ladders fits; using ${full.map(p => G.Ladders.get(p.id).name).join(', ')}`);
-            }
+            const favExplains = favPicks && pk.every((p, idx) => {
+              const sc = E.sharpBandCount(p);
+              const r = E.matchLadder(p, G.Ladders.get(favPicks[idx].id).sizes, h, null, mode);
+              return sc ? r.matchedCount >= Math.max(4, sc * 0.65) : false;
+            });
+            const margin = prefs().onlyFavLadders ? 0.08 : 0.14;
+            if (favPicks && ((favPicks.score >= 0.50 && favExplains && (!full || full.score <= favPicks.score + 0.22))
+              || (favPicks.score >= 0.55 && (!full || full.score <= favPicks.score + margin)))) picks = favPicks;
+            else if (full) {
+              picks = full;
+              if (prefs().onlyFavLadders) App.ladderNotice = L(`常用型号都不吻合，已改用：${full.map(p => G.Ladders.get(p.id).name).join('、')}`, `None of your favourite ladders fits; using ${full.map(p => G.Ladders.get(p.id).name).join(', ')}`);
+            } else picks = favPicks;
           } else picks = E.jointLadders(pk, all, h, prefer, mode);
         }
         if (picks && lanes.length === 1) {
@@ -1109,41 +1168,92 @@
        * final ladders are then chosen jointly for the lanes kept. */
       const markerAt = i => S.markers.find(x => x.lane === i);
       const nMatched = i => { const m = markerAt(i); return m ? m.bands.filter(b => b.matched).length : 0; };
-      const onGel = i => { const m = markerAt(i); return m ? m.bands.filter(b => b.y >= S.crop.y && b.y <= S.crop.y + S.crop.h).length : 0; };
+      const mergeGap = Math.max(4, h * (mode === 'protein' ? 0.032 : 0.022));
+      const effOnGel = i => {
+        const m = markerAt(i); if (!m) return { og: 0, eog: 0 };
+        const bands = m.bands.filter(b => b.y >= S.crop.y && b.y <= S.crop.y + S.crop.h);
+        const hits = bands.filter(b => b.matched || b.manual);
+        const merged = bands.filter(b => !b.matched && !b.manual && hits.some(t => Math.abs(t.y - b.y) <= mergeGap)).length;
+        return { og: bands.length, eog: Math.max(hits.length, bands.length - Math.min(merged, Math.floor(bands.length * 0.45))) };
+      };
       const sorted = a => a.slice().sort((x, y) => x - y);
-      const fits = i => { const n = nMatched(i); return n >= 4 && n >= 0.6 * counts[i] && n >= 0.75 * onGel(i); };
+      const fits = (i, companion) => {
+        const n = nMatched(i), { og, eog } = effOnGel(i);
+        const explainedPeak = peaks[i].length > 0 && n >= 0.75 * peaks[i].length && n >= Math.min(8, Math.ceil(0.6 * og));
+        return n >= 4 && n >= 0.6 * counts[i] && n >= 0.5 * og
+          && (n >= 0.75 * eog || explainedPeak || (companion && mode !== 'protein' && n >= 0.70 * counts[i] && n >= 0.65 * peaks[i].length));
+      };
       // The first candidate must pass the same coverage checks as every additional marker.
       // Being the best-looking sample lane is not enough to make it a marker.
-      let keep = [];
-      for (const c of picked) {
-        assign([c.i]);
-        if (!fits(c.i) && markerAt(c.i).ladderId !== c.id) { markerAt(c.i).ladderId = c.id; App.matchMarkers(true); }
-        if (fits(c.i)) { keep = [c.i]; break; }
-      }
-      if (!keep.length) { S.markers = []; return; }
-      const lads = new Map(S.markers.map(m => [m.lane, m.ladderId]));
-      for (const { i, id } of picked.filter(c=>!keep.includes(c.i))) {
-        assign(sorted(keep.concat([i])));
-        S.markers.forEach(m => { if (lads.has(m.lane)) m.ladderId = lads.get(m.lane); });
-        App.matchMarkers(true);
-        // the joint choice may give a short ladder lane a long ladder; try the one that explained it alone
-        if (!fits(i) && id && markerAt(i).ladderId !== id) { markerAt(i).ladderId = id; App.matchMarkers(true); }
-        if (fits(i)) { keep = keep.concat([i]); lads.set(i, markerAt(i).ladderId); }
-      }
-      // A joint re-choice may undo an individually verified model. Restore that model if needed,
-      // then validate EVERY retained lane (including the first) before publishing the result.
-      if (picked.length > 1) {
-        for (let t = 0; t < 3 && keep.length; t++) {
-          assign(sorted(keep));
-          let changed = false;
-          S.markers.forEach(m => { if (!fits(m.lane) && lads.has(m.lane) && m.ladderId !== lads.get(m.lane)) { m.ladderId = lads.get(m.lane); changed = true; } });
-          if (changed) App.matchMarkers(true);
-          const bad = keep.filter(i => !fits(i));
-          if (!bad.length) break;
-          keep = keep.filter(i => !bad.includes(i));
-          S.markers = S.markers.filter(m => keep.includes(m.lane));
+      // Try growing a consistent marker set from the top candidate; if multiple candidates exist
+      // and the first seed leaves others behind (e.g. a 7-band lane took a shifted ladder scale
+      // that conflicts with two outer markers), try the remaining seeds and keep the largest
+      // consistent marker group (breaking ties by total matched bands).
+      const buildFromSeed = seed => {
+        assign([seed.i]);
+        if (!fits(seed.i, false) && markerAt(seed.i).ladderId !== seed.id) { markerAt(seed.i).ladderId = seed.id; App.matchMarkers(true); }
+        if (!fits(seed.i, false)) return null;
+        let k = [seed.i];
+        const lMap = new Map(S.markers.map(m => [m.lane, m.ladderId]));
+        for (const { i, id } of picked.filter(c => c.i !== seed.i)) {
+          assign(sorted(k.concat([i])));
+          S.markers.forEach(m => { if (lMap.has(m.lane)) m.ladderId = lMap.get(m.lane); });
+          App.matchMarkers(true);
+          if (!(fits(i, true) && k.every(x => fits(x, x !== seed.i)))) {
+            for (const tryId of [...new Set([id, ...lMap.values()].filter(Boolean))]) {
+              if (markerAt(i).ladderId === tryId) continue;
+              markerAt(i).ladderId = tryId; App.matchMarkers(true);
+              if (fits(i, true) && k.every(x => fits(x, x !== seed.i))) break;
+            }
+          }
+          if (fits(i, true) && k.every(x => fits(x, x !== seed.i))) { k = k.concat([i]); lMap.set(i, markerAt(i).ladderId); }
         }
+        if (picked.length > 1) {
+          for (let t = 0; t < 3 && k.length; t++) {
+            assign(sorted(k));
+            let changed = false;
+            S.markers.forEach(m => { if (lMap.has(m.lane) && m.ladderId !== lMap.get(m.lane)) { m.ladderId = lMap.get(m.lane); changed = true; } });
+            if (changed) App.matchMarkers(true);
+            const bad = k.filter(i => !fits(i, i !== seed.i));
+            if (!bad.length) break;
+            k = k.filter(i => !bad.includes(i));
+            S.markers = S.markers.filter(m => k.includes(m.lane));
+          }
+        }
+        if (k.length >= 2) {
+          const lockedMarkers = JSON.stringify(S.markers), lockedNotice = App.ladderNotice;
+          const lockedFavs = S.markers.filter(m => favs.includes(m.ladderId)).length;
+          const lockedScore = S.markers.reduce((s, m) => s + (m.score || 0), 0);
+          match(sorted(k));
+          const freeOk = k.every(i => fits(i, i !== seed.i));
+          const freeFavs = S.markers.filter(m => favs.includes(m.ladderId)).length;
+          const freeScore = S.markers.reduce((s, m) => s + (m.score || 0), 0);
+          if (!freeOk || freeFavs < lockedFavs || (freeFavs === lockedFavs && freeScore <= lockedScore + 1e-4)) {
+            S.markers = JSON.parse(lockedMarkers); App.ladderNotice = lockedNotice;
+          }
+        }
+        const favHits = S.markers.filter(m => favs.includes(m.ladderId)).length;
+        const matchedSum = S.markers.reduce((s, m) => s + m.bands.filter(b => b.matched).length, 0);
+        const topQ = Math.max(0, ...k.map(i => (picked.find(p => p.i === i) || {}).quality || 0));
+        const hasEdge = k.some(i => edge(i) > 0);
+        return { keep: k, markers: S.markers, notice: App.ladderNotice, favHits, matchedSum, topQ, hasEdge };
+      };
+      let bestSet = null;
+      for (const c of picked) {
+        const res = buildFromSeed(c);
+        if (!res) continue;
+        // Do not let replicate interior lysate lanes (all non-edge, lower quality, no extra
+        // starred favourites) overthrow a higher-quality outer marker lane.
+        const blockedByEdge = bestSet && bestSet.hasEdge && !res.hasEdge && res.favHits <= bestSet.favHits && bestSet.topQ >= res.topQ + 0.05;
+        if (!blockedByEdge && (!bestSet || res.keep.length > bestSet.keep.length
+          || (res.keep.length === bestSet.keep.length && (res.favHits > bestSet.favHits || (res.favHits === bestSet.favHits && res.matchedSum > bestSet.matchedSum))))) {
+          bestSet = res;
+        }
+        if (bestSet.keep.length === picked.length && bestSet.favHits === bestSet.keep.length) break;
       }
+      if (!bestSet) { S.markers = []; return; }
+      S.markers = bestSet.markers;
+      App.ladderNotice = bestSet.notice;
       S.markers.forEach(m => { if (!S.lanes[m.lane].name) S.lanes[m.lane].name = 'M'; });
     } finally { App._peakCrop = null; }
   };
@@ -1166,29 +1276,38 @@
       ms.forEach((m, i) => {
         const lad = G.Ladders.get(m.ladderId), r = res[i];
         const prev = new Map(m.bands.map(b => [b.bp, b]));
+        let revealed = false;
         m.bands = lad.sizes.map((bp, k) => {
           const p = prev.get(bp);
+          const matched = p && !fresh && p.excluded ? false : r[k].matched;
+          const manual = !!r[k].anchored;
+          const wasKnown = !!(p && (p.matched || p.manual || p.show));
+          const show = p && !fresh
+            ? (p.excluded || p.userHidden ? false : wasKnown ? p.show : !!(matched || manual))
+            : !!(matched || manual);
+          if (p && !fresh && !wasKnown && show) revealed = true;
           return {
-            bp, y: r[k].y + S.crop.y, matched: p && !fresh && p.excluded ? false : r[k].matched, manual: !!r[k].anchored,
-            show: p && !fresh ? p.show : !!(r[k].matched || r[k].anchored), ref: lad.ref.includes(bp),
+            bp, y: r[k].y + S.crop.y, matched, manual, show, ref: lad.ref.includes(bp),
             ...(p?.color==='red'?{color:'red'}:{}),
+            ...(p && !fresh && p.userHidden ? { userHidden: true } : {}),
             ...(p && !fresh && p.excluded ? { excluded: true } : {})
           };
         });
         m.score = r.score;
         // bands predicted outside the crop are not shown by default
         m.bands.forEach(b => { if (b.y < S.crop.y - 2 || b.y > S.crop.y + S.crop.h + 2) b.show = false; });
-        if (fresh || !prev.size) App.thinMarkerLabels(m, true);
+        if (fresh || !prev.size || revealed) App.thinMarkerLabels(m, true);
       });
     } finally { App._peakCrop = outer || null; }   // a caller's cached strip stays for its next steps
   };
 
   // A user-requested crop pass automates both stages while respecting explicit marker/sample choices.
   // Import detection stays independent; it has no confirmed choices to preserve yet.
-  App.detectMarkersInCrop = function () {
+  App.detectMarkersInCrop = function (forceFav) {
     const S=App.S,r=App.laneRange();if(!r)return 0;
     const inside=m=>m.lane>=r[0]&&m.lane<=r[1], previous=S.markers.slice(),names=S.lanes.map(l=>l.name);
-    const protectedOnes=previous.filter(m=>inside(m)&&(m.userAssigned||m.ladderLocked||m.bands.some(b=>b.manual))&&!S.lanes[m.lane].markerExcluded);
+    const keep=m=>forceFav?m.bands.some(b=>b.manual):(m.userAssigned||m.ladderLocked||m.bands.some(b=>b.manual));
+    const protectedOnes=previous.filter(m=>inside(m)&&keep(m)&&!S.lanes[m.lane].markerExcluded);
     App.autoMarkers();
     const found=S.markers.filter(m=>!protectedOnes.some(p=>Math.abs(p.lane-m.lane)<=1));
     found.forEach(m=>{
@@ -1227,7 +1346,7 @@
     const scale = (App.gelWidthMm() * G.Render.MM) / Math.max(1, App.visibleWidthPx());
     const minGap = (st.markerPt || st.fontPt) * 1.05 / scale; // in image px
     const B = m.bands.filter(b => !b.excluded && (b.show || b.matched || b.manual) && b.y >= S.crop.y && b.y <= S.crop.y + S.crop.h && (!keepHidden || b.show));
-    const order = B.slice().sort((a, b) => (b.ref - a.ref) || ((b.matched || b.manual) - (a.matched || a.manual)) || (b.bp % 1000 === 0) - (a.bp % 1000 === 0));
+    const order = B.slice().sort((a, b) => (!!b.manual - !!a.manual) || (b.ref - a.ref) || ((b.matched || b.manual) - (a.matched || a.manual)) || (b.bp % 1000 === 0) - (a.bp % 1000 === 0));
     const kept = [];
     order.forEach(b => { if (kept.every(k => Math.abs(k.y - b.y) >= minGap)) kept.push(b); });
     m.bands.forEach(b => { b.show = kept.includes(b); });
@@ -1275,16 +1394,54 @@
     App.commit();
   };
 
-  // first..last lane with visible bands (over the crop rows)
+  // first..last lane with visible bands or smears (over the crop rows)
   App.loadedLaneRange = function () {
     const S = App.S;
     if (!S.lanes.length) return null;
-    App._peakCrop = App.bandStrip();
+    const strip = App.bandStrip();
+    App._peakCrop = strip;
     try {
       const strength = S.lanes.map((l, i) => { const p = App.lanePeaks(i); return p.length ? Math.max(...p.map(q => q.v)) : 0; });
       const mx = Math.max(...strength);
-      if (mx <= 0) return null;
-      const idx = strength.map((v, i) => (v > mx * 0.15 ? i : -1)).filter(i => i >= 0);
+      // Also measure diffuse smear excess over the inter-lane gap below the well row, so faint
+      // DNA smears next to saturated/overexposed bands are not clipped out of the figure.
+      const P = S.lanePitch || (S.laneHalfW / 0.3) || 40;
+      const hw = Math.max(2, Math.round(S.laneHalfW || P * 0.25));
+      const meta = App.cropMeta;
+      const yBand0 = meta && meta.wellY != null && meta.bandTop > meta.wellY
+        ? Math.max(0, Math.round((meta.wellY + meta.bandTop) * 0.5 - S.crop.y))
+        : Math.round(strip.h * 0.14);
+      const y0 = Math.min(Math.max(0, yBand0), Math.max(0, strip.h - 4));
+      const y1 = strip.h - 1;
+      const stepY = Math.max(1, ((y1 - y0) / 160) | 0);
+      const gapW = Math.max(2, Math.round(P * 0.14));
+      const smear = S.lanes.map(l => {
+        const cx = Math.round(l.x);
+        const a = Math.max(0, cx - hw), b = Math.min(strip.w - 1, cx + hw);
+        const gL0 = Math.max(0, Math.round(cx - P * 0.5 - gapW)), gL1 = Math.min(strip.w - 1, Math.round(cx - P * 0.5 + gapW));
+        const gR0 = Math.max(0, Math.round(cx + P * 0.5 - gapW)), gR1 = Math.min(strip.w - 1, Math.round(cx + P * 0.5 + gapW));
+        const ex = [];
+        for (let y = y0; y <= y1; y += stepY) {
+          const row = y * strip.w;
+          let sc = 0, nc = 0, sg = 0, ng = 0;
+          for (let x = a; x <= b; x++) { sc += S.bright ? strip.data[row + x] : 1 - strip.data[row + x]; nc++; }
+          for (let x = gL0; x <= gL1; x++) { sg += S.bright ? strip.data[row + x] : 1 - strip.data[row + x]; ng++; }
+          for (let x = gR0; x <= gR1; x++) { sg += S.bright ? strip.data[row + x] : 1 - strip.data[row + x]; ng++; }
+          if (nc && ng) ex.push(Math.max(0, sc / nc - sg / ng));
+        }
+        if (!ex.length) return 0;
+        ex.sort((u, v) => u - v);
+        const k = Math.max(2, Math.round(ex.length * 0.12));
+        let s = 0; for (let j = ex.length - k; j < ex.length; j++) s += ex[j];
+        return s / k;
+      });
+      const smearMx = Math.max(0, ...smear);
+      if (mx <= 0 && smearMx <= 0) return null;
+      // Cap the reference peak so an overexposed lane (v ≈ 0.9–1.0) does not raise the bar above
+      // genuine faint lanes; empty lanes stay near 0 in both peak and smear excess.
+      const peakThr = Math.min(mx, 0.45) * 0.14;
+      const smearThr = Math.max(0.025, Math.min(smearMx, 0.35) * 0.15);
+      const idx = S.lanes.map((_, i) => (strength[i] > peakThr || smear[i] > smearThr ? i : -1)).filter(i => i >= 0);
       // a lane whose only "band" is a weak smear still counts if its neighbours are loaded; gaps of
       // empty lanes inside the run are kept (they are part of the experiment)
       return idx.length ? [idx[0], idx[idx.length - 1]] : null;
@@ -1542,7 +1699,7 @@
       ladders: G.Ladders.defsFor(S.markers.map(m => m.ladderId)),
       groups: S.groups.map(g => ({ from: rel(g.from), to: rel(g.to), text: g.text, pt: g.pt || null, weight: g.weight || null, color:g.color })),
       conditions: S.conditions.map(c => ({ name: c.name, values: lanes.map((l, k) => c.values[r[0] + k] || ''), pt: c.pt || null, weight: c.weight || null, color:c.color })),
-      arrows: S.arrows.map(a => ({ text: a.text, side: a.side, size: !!a.size, sizeText: a.sizeText || '', sym: a.sym || 'arrow', bp: App.estimateBp(a.y), pt: a.pt || null, color:a.color })),
+      arrows: S.arrows.map(a => ({ text: a.text, side: a.side, size: !!a.size, sizeText: a.sizeText || '', sym: a.sym || 'arrow', bp: App.estimateBp(a.y), pt: a.pt || null, weight: a.weight || null, color:a.color })),
       // side text travels as is; brackets by the sizes they span (positions differ between gels)
       labels: (S.labels || []).map(t => ({ text: t.text, pos: t.pos, at: atOf(t.at), angle: angleOf(t.angle), pt: t.pt || null, weight: t.weight || null, color:t.color })),
       // notes are positioned as fractions of the crop, so they land in the same place on another gel

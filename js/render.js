@@ -48,24 +48,42 @@
   }
   function nameMetrics(lane,pt,family,italic,weight){
     const wt=weightOf(weight==null?curWeight:weight);
-    let width=0,ascent=0,descent=0,left=0,right=0;
-    const runs=G.NameText.runs(lane).map(r=>{
-      const size=r.script?pt*.72:pt,shift=r.script==='sup'?-pt*.4:r.script==='sub'?pt*.22:0,it=r.italic??italic;
-      mctx.font=`${it?'italic ':''}${wt} ${size*4}px ${fontStack(family)}`;const m=mctx.measureText(r.text),w=m.width/4;
-      left=Math.min(left,width-(m.actualBoundingBoxLeft||0)/4);right=Math.max(right,width+(m.actualBoundingBoxRight||m.width)/4);
-      ascent=Math.max(ascent,(m.actualBoundingBoxAscent||size*4*.85)/4-shift);
-      descent=Math.max(descent,(m.actualBoundingBoxDescent||0)/4+shift);width+=w;
-      return {...r,pt:size,shift,italic:it};
-    });return {runs,width,ascent,descent,left,right:Math.max(right,width)};
+    const allRuns=G.NameText.runs(lane),rawLines=G.NameText.lines(allRuns);
+    const lines=rawLines.map(lr=>{
+      let width=0,ascent=0,descent=0,left=0,right=0;
+      const runs=lr.map(r=>{
+        const size=r.script?pt*.72:pt,shift=r.script==='sup'?-pt*.4:r.script==='sub'?pt*.22:0,it=r.italic??italic;
+        mctx.font=`${it?'italic ':''}${wt} ${size*4}px ${fontStack(family)}`;const m=mctx.measureText(r.text),w=m.width/4;
+        left=Math.min(left,width-(m.actualBoundingBoxLeft||0)/4);right=Math.max(right,width+(m.actualBoundingBoxRight||m.width)/4);
+        ascent=Math.max(ascent,(m.actualBoundingBoxAscent||size*4*.85)/4-shift);
+        descent=Math.max(descent,(m.actualBoundingBoxDescent||0)/4+shift);width+=w;
+        return {...r,pt:size,shift,italic:it};
+      });
+      return {runs,width,ascent:ascent||pt*.85,descent,left,right:Math.max(right,width)};
+    });
+    const width=Math.max(0,...lines.map(l=>l.width));
+    const left=Math.min(0,...lines.map(l=>l.left));
+    const right=Math.max(width,...lines.map(l=>l.right));
+    const lead=pt*LEAD;
+    const ascent=(lines.length-1)*lead+(lines[0]?.ascent||pt*.85);
+    const descent=lines[lines.length-1]?.descent||0;
+    const runs=lines.flatMap(l=>l.runs);
+    return {runs,lines,width,ascent,descent,left,right};
   }
-  function nameTextEl(metrics,x,y,pt,anchor,extra,weight){
+  function nameLineEl(line,x,y,pt,anchor,extra,weight){
     let prev=0;
-    const text=metrics.runs.map(r=>{
+    const text=line.runs.map(r=>{
       const dy=r.shift-prev;prev=r.shift;usedMin=Math.min(usedMin,r.pt);
       // dy keeps one horizontal text chunk/anchor. PPTX uses the semantic baseline offset too.
       return `<tspan font-size="${f(r.pt)}" font-style="${r.italic?'italic':'normal'}"${r.color==='red'?' fill="'+annotationColor(r.color)+'"':''} dy="${f(dy)}" data-name-baseline="${f(-r.shift)}">${esc(r.text)}</tspan>`;
     }).join('');
     return `<text data-lane-name="1" x="${f(x)}" y="${f(y)}" font-size="${f(pt)}" text-anchor="${anchor}"${weightAttr(weight == null ? curWeight : weight)}${extra||''}>${text}</text>`;
+  }
+  function nameTextEl(metrics,x,y,pt,anchor,extra,weight){
+    const ls=metrics.lines&&metrics.lines.length?metrics.lines:[{runs:metrics.runs}];
+    if(ls.length<=1)return nameLineEl(ls[0],x,y,pt,anchor,extra,weight);
+    const lead=pt*LEAD;
+    return '<g data-pptx-lines="1">'+ls.map((line,i)=>nameLineEl(line,x,y-(ls.length-1-i)*lead,pt,anchor,extra,weight)).join('')+'</g>';
   }
   function f(v) { return (Math.round(v * 100) / 100).toString(); }
 
@@ -259,17 +277,21 @@
     let yTop = -st.labelGapPt;
     // lane numbers
     if (st.laneNumbers && vis.length) {
-      // default: the well number, so the figure matches the notebook even after lanes are cut
+      // default: the well number, so the figure matches the notebook even after lanes are cut;
+      // 'sample' skips marker lanes and numbers experimental samples from 1
+      const mkLanes = new Set(markers.map(mk => mk.lane));
       let n = 0;
       vis.forEach(o => {
-        n++; const num = String(st.laneNumberMode === 'seq' ? n : (o.l.src != null ? o.l.src : o.i) + 1), x = X(o.i);
+        if (st.laneNumberMode === 'sample' && mkLanes.has(o.i)) return;
+        n++;
+        const num = String((st.laneNumberMode === 'seq' || st.laneNumberMode === 'sample') ? n : (o.l.src != null ? o.l.src : o.i) + 1), x = X(o.i);
         els.push(textEl(num, x, yTop, pt, 'middle'));
         // Numbers need their own bounds: unnamed lanes have preview-only placeholders, which used
         // to conceal the missing export margin and leave the entire number row outside the SVG.
         const half = measure(num, pt) / 2, v = vertical(num, pt);
         grow(x - half, yTop - v.ascent, x + half, yTop + v.descent);
       });
-      yTop -= pt * 1.25;
+      if (n > 0) yTop -= pt * 1.25;
     }
     // condition rows (+/- matrix), bottom row closest to the gel
     // preview mode: editable elements carry data-edit, empty slots show grey placeholders
@@ -329,21 +351,30 @@
         const rad = tilt * Math.PI / 180, sn = Math.sin(rad), cs = Math.cos(rad);
         if (tilt === 0 || !o.l.name) {
           // placeholders stay horizontal: a rotated lone digit reads like a stray glyph
-          els.push(ed(`data-edit="lane" data-src="${src}"`, o.l.name ? nameTextEl(metrics, x, baseline, size, 'middle', extra, weight) : textEl(t, x, baseline, size, 'middle', extra)));
-          grow(x - tw / 2 + metrics.left, baseline - Math.max(size, metrics.ascent), x - tw / 2 + metrics.right, baseline + metrics.descent);
-          hMax = Math.max(hMax, size, metrics.ascent);
+          // a column-wide invisible hit rect in preview makes clicking and group-dragging reliable on every lane
+          const hitAsc = Math.max(size, metrics.ascent);
+          const hx0 = Math.max(0, Math.min(x - tw / 2 + metrics.left, x - pitch * 0.45));
+          const hx1 = Math.min(W, Math.max(x - tw / 2 + metrics.right, x + pitch * 0.45));
+          const hit = P ? `<rect x="${f(hx0)}" y="${f(baseline - hitAsc)}" width="${f(Math.max(1, hx1 - hx0))}" height="${f(hitAsc + metrics.descent)}" fill="transparent"/>` : '';
+          els.push(ed(`data-edit="lane" data-src="${src}"`, hit + (o.l.name ? nameTextEl(metrics, x, baseline, size, 'middle', extra, weight) : textEl(t, x, baseline, size, 'middle', extra))));
+          grow(x - tw / 2 + metrics.left, baseline - hitAsc, x - tw / 2 + metrics.right, baseline + metrics.descent);
+          hMax = Math.max(hMax, hitAsc);
         } else {
           anyTilt = true;
           // rotated text grows up-right from the lane centre; offset so the text's centre line sits on the lane
-          const ox = x + size * .35 * sn, oy = baseline;
-          els.push(ed(`data-edit="lane" data-src="${src}"`, `<g transform="translate(${f(ox)},${f(oy)}) rotate(${-tilt})">${nameTextEl(metrics, 0, 0, size, 'start', extra, weight)}</g>`));
-          hMax = Math.max(hMax, tw * sn + size * cs * .8, tw * sn + metrics.ascent * cs);
-          for (const xx of [metrics.left, metrics.right]) for (const yy of [-Math.max(size, metrics.ascent), metrics.descent]) { const gx = ox + xx * cs + yy * sn, gy = oy - xx * sn + yy * cs; grow(gx, gy, gx, gy); }
+          const ox = x + size * .35 * sn, oy = baseline, hitAsc = Math.max(size, metrics.ascent);
+          const bx0 = Math.max(0, x - pitch * 0.45), bx1 = Math.min(W, x + pitch * 0.45);
+          const bh = Math.min(size * 0.8, hitAsc, Math.max(1, tw * sn + hitAsc * cs));
+          const baseHit = P ? `<rect x="${f(bx0)}" y="${f(baseline - bh)}" width="${f(Math.max(1, bx1 - bx0))}" height="${f(bh)}" fill="transparent"/>` : '';
+          const rotHit = P ? `<rect x="${f(metrics.left)}" y="${f(-hitAsc)}" width="${f(Math.max(0.5, metrics.right - metrics.left))}" height="${f(Math.max(0.5, hitAsc + metrics.descent))}" fill="transparent"/>` : '';
+          els.push(ed(`data-edit="lane" data-src="${src}"`, baseHit + `<g transform="translate(${f(ox)},${f(oy)}) rotate(${-tilt})">${rotHit}${nameTextEl(metrics, 0, 0, size, 'start', extra, weight)}</g>`));
+          hMax = Math.max(hMax, tw * sn + size * cs * .8, tw * sn + hitAsc * cs);
+          for (const xx of [metrics.left, metrics.right]) for (const yy of [-hitAsc, metrics.descent]) { const gx = ox + xx * cs + yy * sn, gy = oy - xx * sn + yy * cs; grow(gx, gy, gx, gy); }
         }
       });
       if (narrowTilt) overlap(G.L('泳道过窄：即使 90° 标签也会重叠，请减小字号或增大图宽', 'Lanes are too narrow: even 90° labels overlap; use a smaller font or a wider figure'));
       if (wideHorizontal) overlap(G.L('水平泳道标签可能重叠，请调节该泳道的角度、字号或图宽', 'Horizontal lane labels may overlap; adjust the lane angle, font size or figure width'));
-      yTop = baseline - (anyTilt ? hMax + lp * .35 : Math.max(lp, ...labels.map(l => Math.max(l.size, l.metrics.ascent))) * 1.3);
+      yTop = baseline - (anyTilt ? hMax + lp * .35 : Math.max(lp * 1.3, ...labels.map(l => Math.max(l.size, l.metrics.ascent) + l.size * 0.32)));
     };
     const drawConditions = () => {
       for (let k = conds.length - 1; k >= 0; k--) {
@@ -476,7 +507,7 @@
       const attrs = `data-edit="arrow" data-k="${a.k != null ? a.k : k}"`;
       const glyph = SYM[a.sym];
       const gw = glyph ? measure(glyph, pt * 1.15) : s * 1.3;   // width of the mark itself
-      const tw = measure(label, pt);
+      const tw = measure(label, pt, a.weight);
       // written out directly: textEl would read "*" as the start of italic markup and drop it
       const mark = (x, dir) => glyph
         ? `<text x="${f(x + dir * gw / 2)}" y="${f(y + pt * (a.sym === 'star' ? 0.62 : 0.4))}" font-size="${f(pt * 1.15)}" text-anchor="middle" fill="${col}">${esc(glyph)}</text>`
@@ -484,14 +515,14 @@
       if (side === 'right') {
         const x = W + 1.5 + off;
         const hit = P ? `<rect x="${f(x - 1)}" y="${f(y - pt * 0.8)}" width="${f(gw + 4 + tw)}" height="${f(pt * 1.6)}" fill="transparent"/>` : '';
-        els.push(ed(attrs, hit + mark(x, 1) + (label ? textEl(label, x + gw + 2, y + pt * 0.35, pt, 'start', ` fill="${col}"`) : '')));
+        els.push(ed(attrs, hit + mark(x, 1) + (label ? textEl(label, x + gw + 2, y + pt * 0.35, pt, 'start', ` fill="${col}"`, a.weight) : '')));
         grow(W, y - pt, x + gw + 2 + tw, y + pt);
         reach.right = Math.max(reach.right, 1.5 + off + gw + 2 + tw);
         occ.right.push({ y0: y - pt * 0.7, y1: y + pt * 0.7, ext: 1.5 + off + gw + 2 + tw });
       } else {
         const x = -1.5 - off;
         const hit = P ? `<rect x="${f(x - gw - 3 - tw)}" y="${f(y - pt * 0.8)}" width="${f(gw + 4 + tw)}" height="${f(pt * 1.6)}" fill="transparent"/>` : '';
-        els.push(ed(attrs, hit + mark(x, -1) + (label ? textEl(label, x - gw - 2, y + pt * 0.35, pt, 'end', ` fill="${col}"`) : '')));
+        els.push(ed(attrs, hit + mark(x, -1) + (label ? textEl(label, x - gw - 2, y + pt * 0.35, pt, 'end', ` fill="${col}"`, a.weight) : '')));
         grow(x - gw - 2 - tw, y - pt, 0, y + pt);
         reach.left = Math.max(reach.left, 1.5 + off + gw + 2 + tw);
         occ.left.push({ y0: y - pt * 0.7, y1: y + pt * 0.7, ext: 1.5 + off + gw + 2 + tw });

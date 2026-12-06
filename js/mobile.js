@@ -124,6 +124,7 @@
     saveProj: () => $('btnSaveProj').click(),
     saveTpl: () => $('btnSaveTpl').click(),
     loadTpl: () => $('tplInput').click(),
+    presets: () => $('btnPresetMenu').click(),
     help: () => $('helpDlg').classList.remove('hidden'),
     updates: () => G.Updates.open($('btnMore')),
     community: () => G.ExportSupport.openHub($('btnMore')),
@@ -181,11 +182,11 @@
   function selSync() {
     const st = S(), bar = $('selBar');
     let name = '', html = '';
-    if (st && (phone() ? view() === 'raw' : lastTouch)) {
+    if (st && (!phone() || view() === 'raw')) {
       const li = App.selLane, ai = App.selArrow;
       if (li >= 0 && st.lanes[li]) {
         const l = st.lanes[li];
-        name = L(`孔 ${li + 1}`, `Well ${li + 1}`) + (l.name ? ' · ' + l.name.replace(/\*/g, '') : '') + (l.hidden ? L('（已剪除）', ' (cut)') : '');
+        name = L(`孔 ${li + 1}`, `Well ${li + 1}`) + (l.name ? ' · ' + l.name.replace(/\*/g, '').replace(/\s*\n\s*/g, ' ') : '') + (l.hidden ? L('（已剪除）', ' (cut)') : '');
         html = `<button data-s="left" title="${L('左移（按住连续移动）', 'Move left (hold to repeat)')}">◀</button><button data-s="right" title="${L('右移（按住连续移动）', 'Move right (hold to repeat)')}">▶</button>`
           + `<button data-s="hide">${l.hidden ? L('恢复', 'Restore') : L('剪除', 'Cut')}</button><button data-s="del" class="danger">${L('删除', 'Delete')}</button>`
           + `<button data-s="none" class="x" title="${L('取消选择', 'Deselect')}">×</button>`;

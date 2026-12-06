@@ -66,6 +66,17 @@
     r=normalize(r);lane.name=plain(r);
     if(r.some(r=>r.italic!==undefined||r.script||r.color))lane.nameRuns=r;else delete lane.nameRuns;
   }
+  function lines(r){
+    const out=[[]];
+    for(const item of normalize(r)){
+      const parts=item.text.split('\n');
+      parts.forEach((p,idx)=>{
+        if(idx>0)out.push([]);
+        if(p)out[out.length-1].push({...item,text:p});
+      });
+    }
+    return out;
+  }
   function style(value){
     const s={};if(!value||typeof value!=='object')return s;
     if(Number.isFinite(+value.pt)&&+value.pt>0)s.pt=Math.max(4,Math.min(14,Math.round(+value.pt*2)/2));
@@ -73,5 +84,5 @@
     else if(value.angle!=null&&String(value.angle).trim()!==''&&Number.isFinite(+value.angle))s.angle=String(Math.round(Math.max(0,Math.min(90,+value.angle))));
     return s;
   }
-  G.NameText={normalize,legacy,runs,plain,slice,edit,format,write,style};
+  G.NameText={normalize,legacy,runs,plain,slice,edit,format,write,lines,style};
 })(window);
