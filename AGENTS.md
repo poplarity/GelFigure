@@ -4,11 +4,11 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first (no build step, bilingual strings, ladder sources, `npm test`). This file adds what is not obvious from the code: how the pieces fit, the rules that keep the project healthy, how releases are made, and what is still open.
 
-## 接手状态 / Handover checkpoint — 2026-12-07
+## 接手状态 / Handover checkpoint — 2026-12-08
 
-- **已发布 v0.6.17**：首次使用「实验室常用预设」与可视化自定义 Marker 构建器、常用 Marker 优先识别与 2 点快速校准、泳道名手动换行、红框平移抓手、样品跳过 Marker 从 1 编号、分组拖拽/目标条带箭头点击/PNG 导出修复、过曝胶图自动裁切分道与真实 UV DNA 胶种识别改进，以及独立 `agent/` 目录中的本地 Agent CLI / MCP / skill 工具包。以标签 [`v0.6.17`](https://github.com/poplarity/GelFigure/tree/v0.6.17) 为准；上一个正式版保留在 [`release/0.6.16`](https://github.com/poplarity/GelFigure/tree/release/0.6.16)，请勿覆盖。
+- **已发布 v0.6.18**：改写 `Export.svgToCanvas`（`js/export.js`），导出 PNG / TIFF 时直接将内存胶图画布和局部放大框合成到目标画布、再叠画剥离 `<image>` 的纯矢量图注 SVG，彻底修复 macOS / iOS Safari 导出 PNG/TIFF 缺胶图仅剩矢量图注的异步解码竞态，并一并消除 Firefox 高分辨率噪点 JPEG 导出卡死与 WebKit 24 MP 大图 `SVG 栅格化失败`。以标签 [`v0.6.18`](https://github.com/poplarity/GelFigure/tree/v0.6.18) 为准；上一个正式版保留在 [`release/0.6.17`](https://github.com/poplarity/GelFigure/tree/release/0.6.17)，请勿覆盖。
 - **`dev` 与 `main` 在本次发布时一致**。接手前检查实时分支、工作区和用户最新要求；本节是发布快照。
-- **检测验证范围**：过曝条带、胶边反光、空胶灰尘及弱拖尾泳道的裁切/分道/胶种识别在维护者本机 30 张真实胶图（仓库外，未提交）上全部核验通过，并补充了合成回归测试（`tests/dev-audit.mjs`、`tests/marker-guidance.mjs`）。不向 `js/ladders.js` 盲目新增内置 Marker，优先通过预设向导与可视化自定义构建器满足不同实验室的 Marker 需求。手机端仍仅有模拟视口验证，PPTX 通过 ZIP/XML 结构与位置校验（未在原生 PowerPoint 中打开）。
+- **验证范围**：三浏览器完整回归（Chromium / Firefox / WebKit 各 283 项，共 849 项）与本地 Agent 套件（80/80 通过）均在 `v0.6.18` 提交前跑通；新增 `tests/dev-audit.mjs` 回归检查确保 PNG/TIFF 栅格化 SVG Blob 绝不含 `<image>` 标签。原生 macOS Safari 的 `safaridriver` 未开启远程自动化，因此该修复通过结构性移除 SVG `<image>` 嵌套解码路径保证生效。手机端仍仅有模拟视口验证，PPTX 通过 ZIP/XML 结构与位置校验（未在原生 PowerPoint 中打开）。
 - **GitHub issue #1（Pierce 26610）** 已在 v0.6.14 发布：116 / 66.2 / 45 / 35 / 25 / 18.4 / 14.4 kDa，7 条带、无加亮参考带，来源 MAN0011769。
 
 ## v0.6.17 maintenance notes (Agent tools & web presets)

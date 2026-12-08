@@ -1,6 +1,15 @@
 /* Short bilingual release summaries, newest first. Keep the first version equal to App.VERSION.
  * Detailed history lives in CHANGELOG.md; this small local catalogue also works in offline HTML. */
 window.GelFigureReleases = Object.freeze([
+  {version:'0.6.18',date:'2026-12-08',zh:[
+    '修复 macOS / iOS Safari 导出 PNG 与 TIFF 时胶图丢失、仅保留矢量图注的问题。',
+    '导出 PNG / TIFF 改为直接合成内存胶图画布与局部放大框，不再经由 SVG 内嵌位图二次解码。',
+    '同步修复 Firefox 导出高分辨率噪点 JPEG 卡死以及 WebKit 超大图导出失败的问题。'
+  ],en:[
+    'Fixed missing gel images (only vector annotations shown) when exporting PNG and TIFF in macOS/iOS Safari.',
+    'PNG and TIFF export now composites the gel canvas and enlarged insets directly onto the output canvas without nested SVG image decoding.',
+    'Also eliminated Firefox stalls and WebKit failures when exporting high-resolution noisy JPEG photos.'
+  ]},
   {version:'0.6.17',date:'2026-12-07',zh:[
     '新增首次使用“实验室常用预设”与可视化自定义 Marker 构建器，常用参数和 Marker 长期缓存在浏览器并自动生效。',
     '改进过曝条带、胶边反光、空胶灰尘及真实 UV 胶的自动裁切、分道与胶种识别；优先识别收藏 Marker，新增 2 点快速校准。',

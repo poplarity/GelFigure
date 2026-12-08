@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.6.18] - 2026-12-08
+
+Direct canvas raster compositing for PNG and TIFF exports, fixing missing gel images in Safari and stalls/failures on large JPEG photos in Firefox and WebKit.
+
+**中文摘要**
+- 修复 macOS / iOS Safari 导出 PNG 和 TIFF 时可能缺失胶图、只剩下后加图注的问题（此前 PPTX 正常，仅 PNG/TIFF 受 SVG 内嵌位图异步解码竞态影响）。
+- 改写 `svgToCanvas` 导出管线：直接将内存胶图与局部放大框绘制到导出画布，再叠画剔除 `<image>` 的纯矢量图注 SVG，同时根治 Firefox 导出高分辨率噪点 JPEG 卡死以及 WebKit 超大图报 `SVG 栅格化失败` 的问题。
+
+### Fixed
+- Fixed macOS and iOS Safari exporting PNG and TIFF figures with only vector annotations and a blank white gel area: `Export.svgToCanvas` now strips `<image>` payloads before XML parsing, composites `App._lastGel.canvas` (and any enlarged region insets, or standalone decoded rasters for detached SVGs) directly onto the export canvas, and overlays only the lightweight pure-vector annotation SVG.
+- Eliminated Firefox quadratic stalls and WebKit multipart-buffer rasterisation failures (`SVG 栅格化失败`) when exporting high-resolution noisy JPEG/colour images to PNG or TIFF.
+- Added cross-browser regression tests in `tests/dev-audit.mjs` verifying zero `<image>` tags in rasterisation SVG blobs, intact gel/inset/annotation pixels across PNG and TIFF exports, 1-channel grayscale TIFF preservation, detached-SVG fallback compositing, and fast export on large noisy colour JPEGs.
+
 ## [0.6.17] - 2026-12-07
 
 First-time lab default presets with a visual custom Marker builder, manual lane-name line breaks, improved overexposed-gel segmentation and DNA/protein detection, and local Agent CLI/MCP tools.
@@ -456,7 +469,8 @@ First public release.
 - Content Security Policy that blocks all network access.
 - Engine and interaction self-tests, run in Chromium, Firefox and WebKit.
 
-[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.17...HEAD
+[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.18...HEAD
+[0.6.18]: https://github.com/poplarity/GelFigure/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/poplarity/GelFigure/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/poplarity/GelFigure/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/poplarity/GelFigure/compare/v0.6.14...v0.6.15
