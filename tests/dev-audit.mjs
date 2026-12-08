@@ -510,6 +510,147 @@ export async function devAuditChecks(browser, base, root, engine) {
       assert(Math.abs(res.c2.pitch - 130) < 12, 'case2 pitch must stay ~130 px (not halved by well walls or dust specks): ' + JSON.stringify(res.c2));
       assert.equal(res.c2.inC, 4, 'case2 must keep both faint smear lanes alongside overexposed lanes: ' + JSON.stringify(res.c2));
     });
+
+    await check('JPEG PNG/TIFF exports composite gel and insets directly without SVG <image> rasterisation', async () => {
+      const res = await p.evaluate(async () => {
+        // 1. Build a realistic synthetic colour JPEG (protein-like dark bands on light background + noise)
+        const mkJpeg = async (w, h, noisy) => {
+          const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d'), id = ctx.createImageData(w, h), d = id.data;
+          let s = 42;
+          const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+          for (let i = 0; i < w * h; i++) {
+            const n = noisy ? Math.floor(rnd() * 140) : Math.floor(rnd() * 18);
+            d[i * 4] = 18 + n; d[i * 4 + 1] = 28 + n; d[i * 4 + 2] = 44 + n; d[i * 4 + 3] = 255;
+          }
+          ctx.putImageData(id, 0, 0);
+          ctx.fillStyle = '#f0f0ff';
+          for (let k = 0; k < 6; k++) {
+            const cx = Math.round(w * (0.18 + k * 0.125)), bw = Math.max(8, Math.round(w * 0.04));
+            for (const r of (k === 0 ? [0.22, 0.34, 0.46, 0.58, 0.7, 0.82] : [0.42, 0.66])) {
+              ctx.fillRect(cx - bw / 2, Math.round(h * r), bw, Math.max(5, Math.round(h * 0.02)));
+            }
+          }
+          const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+          return new File([blob], `synthetic_${w}x${h}.jpeg`, { type: 'image/jpeg' });
+        };
+
+        await App.load(await mkJpeg(960, 720, false));
+        const S = App.S;
+        S.crop = { x: 40, y: 40, w: 880, h: 640 };
+        App.figureLanes().forEach((i, k) => { S.lanes[i].name = k === 0 ? 'M' : `S${k}`; });
+        if (S.lanes.length > 3) S.lanes[2].hidden = true;
+        S.style.frame = true;
+        S.boxes = [{ x: S.crop.x + 20, y: S.crop.y + 30, w: 220, h: 200, text: 'ROI', zoom: 2 }];
+        S.notes = [{ kind: 'text', x: S.crop.x + 520, y: S.crop.y + 320, text: 'Band', bg: 'white', border: true, arrow: true, arrowAngle: -90 }];
+        App.commit();
+
+        const measure = (canvas, fig) => {
+          const ctx = canvas.getContext('2d'), sx = canvas.width / fig.w, sy = canvas.height / fig.h;
+          const frac = (x0, y0, w0, h0) => {
+            const x = Math.max(0, Math.round((x0 - fig.vx) * sx) + 3);
+            const y = Math.max(0, Math.round((y0 - fig.vy) * sy) + 3);
+            const w = Math.max(1, Math.min(canvas.width - x, Math.round(w0 * sx) - 6));
+            const h = Math.max(1, Math.min(canvas.height - y, Math.round(h0 * sy) - 6));
+            const d = ctx.getImageData(x, y, w, h).data;
+            let nw = 0, samp = 0;
+            for (let i = 0; i < w * h; i += Math.max(1, Math.floor(w * h / 6000))) {
+              if (d[i * 4] < 248 || d[i * 4 + 1] < 248 || d[i * 4 + 2] < 248) nw++;
+              samp++;
+            }
+            return nw / samp;
+          };
+          const ay = Math.max(0, Math.round((0 - fig.vy) * sy) - Math.round(14 * sy));
+          const ah = Math.max(1, Math.min(canvas.height - ay, Math.round(12 * sy)));
+          const gx = Math.max(0, Math.round((0 - fig.vx) * sx));
+          const gw = Math.max(1, Math.min(canvas.width - gx, Math.round(fig.gelW * sx)));
+          const ad = ctx.getImageData(gx, ay, gw, ah).data;
+          let anno = 0;
+          for (let i = 0; i < gw * ah; i += Math.max(1, Math.floor(gw * ah / 4000))) {
+            if (ad[i * 4] < 230 || ad[i * 4 + 1] < 230 || ad[i * 4 + 2] < 230) anno++;
+          }
+          return {
+            gel: frac(0, 0, fig.gelW, fig.gelH),
+            inset: frac(fig.gelW + 6, 0, fig.w + fig.vx - fig.gelW - 10, fig.gelH),
+            anno
+          };
+        };
+
+        const OrigBlob = window.Blob, svgBlobs = [];
+        window.Blob = function (parts, opts) {
+          if (opts && /svg\+xml/.test(opts.type)) svgBlobs.push(String(parts[0]));
+          return new OrigBlob(parts, opts);
+        };
+        window.Blob.prototype = OrigBlob.prototype;
+        const oldDeliver = Export.deliver;
+        const files = {};
+        Export.deliver = (blob, name) => { files[name] = blob; return true; };
+
+        try {
+          const fig = App.buildFigure(false);
+          await Export.exportPNG(fig.svg, fig.w, fig.h, 300, 'out.png', S);
+          await Export.exportTIFF(fig.svg, fig.w, fig.h, 300, 'out.tif', S);
+
+          // Decode exported PNG back through an <img>
+          const pngUrl = URL.createObjectURL(files['out.png']);
+          const pngImg = new Image();
+          await new Promise((r, j) => { pngImg.onload = r; pngImg.onerror = j; pngImg.src = pngUrl; });
+          URL.revokeObjectURL(pngUrl);
+          const pc = document.createElement('canvas'); pc.width = pngImg.naturalWidth; pc.height = pngImg.naturalHeight;
+          pc.getContext('2d').drawImage(pngImg, 0, 0);
+          const pngMetrics = measure(pc, fig);
+
+          // Decode exported TIFF back through TIFF.decode
+          const tifDec = await TIFF.decode(await files['out.tif'].arrayBuffer());
+          let tifNonWhite = 0, tifSamp = 0;
+          for (let i = 0; i < tifDec.data.length; i += Math.max(1, Math.floor(tifDec.data.length / 8000))) {
+            if (tifDec.data[i] < 0.96) tifNonWhite++;
+            tifSamp++;
+          }
+
+          // Fallback path: detached SVG whose href !== App._gelHref still composites raster directly
+          const savedHref = App._gelHref;
+          App._gelHref = 'detached';
+          const fc = await Export.svgToCanvas(fig.svg, fig.w, fig.h, 150);
+          App._gelHref = savedHref;
+          const fallbackMetrics = measure(fc, fig);
+
+          // Large noisy colour JPEG (multi-MB SVG that previously hung Firefox): must finish quickly
+          await App.load(await mkJpeg(2000, 1400, true));
+          App.S.crop = { x: 0, y: 0, w: App.ensureRot().w, h: App.ensureRot().h };
+          if (App.hasColour()) App.setDisplayMode('colour');
+          App._display = null; App._gelKey = null;
+          const bigFig = App.buildFigure(false);
+          const t0 = performance.now();
+          const bc = await Export.svgToCanvas(bigFig.svg, bigFig.w, bigFig.h, 300);
+          const bigMs = Math.round(performance.now() - t0);
+          const bigMetrics = measure(bc, bigFig);
+
+          return {
+            blobCount: svgBlobs.length,
+            anyImageTagInSvgBlob: svgBlobs.some(s => /<image\b/i.test(s)),
+            maxSvgBlobKB: Math.round(Math.max(...svgBlobs.map(s => s.length)) / 1024),
+            pngMetrics,
+            tifSpp: tifDec.spp,
+            tifNonWhite: tifNonWhite / tifSamp,
+            fallbackMetrics,
+            bigSvgKB: Math.round(bigFig.svg.length / 1024),
+            bigMs,
+            bigGel: bigMetrics.gel
+          };
+        } finally {
+          window.Blob = OrigBlob;
+          Export.deliver = oldDeliver;
+        }
+      });
+      assert.equal(res.anyImageTagInSvgBlob, false, 'vector overlay SVG blob must never contain <image> tags: ' + JSON.stringify(res));
+      assert(res.blobCount >= 4 && res.maxSvgBlobKB < 30, 'overlay SVG blobs must stay lightweight: ' + JSON.stringify(res));
+      assert(res.pngMetrics.gel > 0.5 && res.pngMetrics.inset > 0.3 && res.pngMetrics.anno > 20, 'exported PNG must retain gel, inset and annotations: ' + JSON.stringify(res.pngMetrics));
+      assert.equal(res.tifSpp, 1, 'grayscale figure without red annotations must stay 1-channel TIFF: ' + JSON.stringify(res));
+      assert(res.tifNonWhite > 0.25, 'exported TIFF must retain gel pixels: ' + JSON.stringify(res));
+      assert(res.fallbackMetrics.gel > 0.5 && res.fallbackMetrics.inset > 0.3, 'detached SVG fallback must still composite raster and inset: ' + JSON.stringify(res.fallbackMetrics));
+      assert(res.bigSvgKB > 5000 && res.bigMs < 5000 && res.bigGel > 0.8, 'large noisy colour JPEG must export fast with pixels intact: ' + JSON.stringify(res));
+    });
   } finally { await c.close(); }
   return out;
 }
