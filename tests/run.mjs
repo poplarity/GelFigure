@@ -35,6 +35,7 @@ import { markerSimplifyChecks } from './marker-simplify.mjs';
 import { imageControlChecks } from './image-controls.mjs';
 import { cropLaneResetChecks } from './crop-lane-reset.mjs';
 import { markerGuidanceChecks } from './marker-guidance.mjs';
+import { insetDpiUxChecks } from './inset-dpi-ux.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = name => (process.argv.find(a => a.startsWith(`--${name}=`)) || '').split('=')[1];
@@ -160,6 +161,7 @@ async function runIn(name, base) {
     const imageControls=await imageControlChecks(browser,base,ROOT,name);out.results.push(...imageControls);if(imageControls.some(r=>r[0]==='FAIL'))out.ok=false;
     const cropReset=await cropLaneResetChecks(browser,base,ROOT,name);out.results.push(...cropReset);if(cropReset.some(r=>r[0]==='FAIL'))out.ok=false;
     const guidance=await markerGuidanceChecks(browser,base,ROOT,name);out.results.push(...guidance);if(guidance.some(r=>r[0]==='FAIL'))out.ok=false;
+    const insetDpiUx=await insetDpiUxChecks(browser,base,ROOT,name);out.results.push(...insetDpiUx);if(insetDpiUx.some(r=>r[0]==='FAIL'))out.ok=false;
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 960 } });
     const watch = page => {
       const errs = [];

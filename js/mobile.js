@@ -89,7 +89,11 @@
       const w = Math.round(f.w * dpi / 72), h = Math.round(f.h * dpi / 72), mm = v => (v / G.Render.MM).toFixed(0);
       const eff = Math.round(App.effectiveDpi());
       $('mDpiInfo').innerHTML = L(`成图 ${mm(f.w)} × ${mm(f.h)} mm · ${w} × ${h} 像素`, `Figure ${mm(f.w)} × ${mm(f.h)} mm · ${w} × ${h} px`)
-        + (eff < dpi ? L(`（胶图本身 ${eff} dpi）`, ` (the gel itself is ${eff} dpi)`) : '')
+        + (eff < 300
+          ? '<br><span class="bad">' + L(`原胶当前仅 ${eff} dpi（像素被拉伸），投稿请到「设置 → 版式」缩窄宽度，或直接选下方 PPTX / SVG`, `Gel image is ${eff} dpi at this width (stretched); shrink gel width in Settings → Layout, or choose PPTX / SVG below`) + '</span>'
+          : eff < dpi
+            ? L(` · 文字线条 ${dpi} dpi，原胶 ${eff} dpi`, ` · text & lines ${dpi} dpi, gel ${eff} dpi`)
+            : '')
         + (w * h > PX_LIMIT ? '<br><span class="bad">' + L('这么大的图手机浏览器可能画不出来，请选较低的分辨率', 'Too large for a phone browser to draw — choose a lower resolution') + '</span>' : '');
     }
     $('mPreflight').checked = App.prefs().preflight !== false;

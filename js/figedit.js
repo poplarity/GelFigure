@@ -328,7 +328,7 @@
   }
   function closePop() {
     endPopDrag();
-    if (popK >= 0 || popAnno) { popK = -1; popAnno = null; pop.classList.add('hidden'); App.commit(); }
+    if (popK >= 0 || popAnno) { popK = -1; popAnno = null; pop.classList.remove('pop-box'); pop.classList.add('hidden'); App.commit(); }
   }
   function movePop(x, y, remember = false) {
     if (phone()) { pop.style.left = ''; pop.style.top = ''; pop.style.maxWidth = ''; pop.style.maxHeight = ''; return; }
@@ -343,7 +343,8 @@
   function placePop(anchor) {
     pop.classList.remove('hidden');
     if (phone()) { movePop(0, 0, false); return; }
-    const r = (anchor || prev).getBoundingClientRect(), pw = pop.offsetWidth || 264;
+    const target = (anchor && anchor.querySelector && anchor.querySelector('[data-inset-hit]')) || anchor || prev;
+    const r = target.getBoundingClientRect(), pw = pop.offsetWidth || 264;
     const defX = r.right + 10 + pw > innerWidth ? r.left - pw - 10 : r.right + 10;
     movePop(popPos ? popPos.x : defX, popPos ? popPos.y : r.top - 20, !!popPos);
   }
@@ -399,19 +400,60 @@
   }
 
   /* ---------- box / bracket / side-text popover ---------- */
+  const hasInsetOffset = a => !!(a && ((Number.isFinite(+a.insetDx) && Math.abs(+a.insetDx) > 0.01) || (Number.isFinite(+a.insetDy) && Math.abs(+a.insetDy) > 0.01)));
+  const fmtInsetOff = v => {
+    const n = Math.round((+v || 0) * 10) / 10;
+    return (n > 0 ? '+' : '') + n;
+  };
+  function syncOpenBoxOffset(force) {
+    if (!popAnno || popAnno.kind !== 'box' || (!force && pop.classList.contains('hidden'))) return;
+    const a = S()?.boxes?.[popAnno.k];
+    if (!a) return;
+    const panel = pop.querySelector('#qInsetPanel'), posSeg = pop.querySelector('#qInsetPos'), status = pop.querySelector('#qInsetStatus'), resetBtn = pop.querySelector('#qInsetReset');
+    const zoomed = (+a.zoom || 0) >= 2;
+    if (panel) panel.classList.toggle('hidden', !zoomed);
+    const pos = G.Render.insetPos(a.insetPos);
+    if (posSeg) posSeg.querySelectorAll('[data-inset-pos]').forEach(b => {
+      const on = b.dataset.insetPos === pos;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const moved = hasInsetOffset(a);
+    if (status) {
+      status.textContent = moved
+        ? L(`已手动微调（${fmtInsetOff(a.insetDx)}, ${fmtInsetOff(a.insetDy)} pt）`, `Adjusted (${fmtInsetOff(a.insetDx)}, ${fmtInsetOff(a.insetDy)} pt)`)
+        : L('在成图上直接拖动放大图可微调位置', 'Drag the enlarged inset on the figure to fine-tune');
+      status.classList.toggle('is-moved', moved);
+    }
+    if (resetBtn) resetBtn.disabled = !moved;
+  }
   function annoPopover(kind, k, anchor) {
     const list = { box: S().boxes, bracket: S().brackets, label: S().labels, note: S().notes }[kind], a = list && list[k];
     if (!a) return;
     closeEd(false);
     popK = -1; popAnno = { kind, k };
+    pop.classList.toggle('pop-box', kind === 'box');
     const sel = (id, opts, v) => `<select id="${id}" style="width:auto">${opts.map(([val, t]) => `<option value="${val}"${String(v) === String(val) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
     let title, body;
     if (kind === 'box') {
       title = L('区域框', 'Region box');
+      const curPos = G.Render.insetPos(a.insetPos);
+      const posBtns = [['right', L('右侧', 'Right')], ['bottom', L('下方', 'Below')], ['left', L('左侧', 'Left')]]
+        .map(([v, t]) => `<button type="button" data-inset-pos="${v}" class="${curPos === v ? 'on' : ''}" aria-pressed="${curPos === v}">${t}</button>`).join('');
       body = `<div class="field"><input type="text" id="qText" placeholder="${L('标签（可空），如 a、Short exposure', 'Label (optional), e.g. a, Short exposure')}" value="${esc(a.text)}"></div>
-        <div class="field inline"><label class="inline-label">${L('线型', 'Line')}</label>${sel('qDash', [['1', L('虚线', 'Dashed')], ['0', L('实线', 'Solid')]], a.dash !== false ? 1 : 0)}
-          <label class="inline-label">${L('放大展示', 'Enlarge')}</label>${sel('qZoom', [['0', L('不放大', 'No')], ['2', '×2'], ['3', '×3'], ['4', '×4']], a.zoom || 0)}</div>
-        <p class="hint">${L('放大后的区域放在成图右侧，与原框同一标签；拖动框的边移动，拖右下角改大小。', 'The enlarged region is placed to the right of the figure with the same label. Drag the box edge to move it, its corner to resize.')}</p>`;
+        <div class="box-main-grid">
+          <label class="box-ctl"><span>${L('框线样式', 'Border')}</span>${sel('qDash', [['1', L('虚线', 'Dashed')], ['0', L('实线', 'Solid')]], a.dash !== false ? 1 : 0)}</label>
+          <label class="box-ctl"><span>${L('放大展示', 'Enlarge')}</span>${sel('qZoom', [['0', L('不放大', 'No')], ['2', '×2'], ['3', '×3'], ['4', '×4']], a.zoom || 0)}</label>
+        </div>
+        <div id="qInsetPanel" class="box-inset-card${(+a.zoom || 0) >= 2 ? '' : ' hidden'}">
+          <div class="box-inset-head"><span class="box-inset-title">${L('放大图位置', 'Inset position')}</span></div>
+          <div class="seg full" id="qInsetPos" role="group" aria-label="${L('放大图位置', 'Inset position')}">${posBtns}</div>
+          <div class="box-inset-foot">
+            <span class="box-inset-status" id="qInsetStatus"></span>
+            <button type="button" class="btn sm ghost box-reset-btn" id="qInsetReset">${L('复位默认位置', 'Reset position')}</button>
+          </div>
+        </div>
+        <p class="hint">${L('原图上拖青色框边移动选区、拖右下角改大小；开启放大后可在成图上直接拖动放大图。', 'Drag the teal box edge on the raw image to move the selection, or its corner to resize; drag the enlarged inset on the figure to reposition.')}</p>`;
     } else if (kind === 'bracket') {
       title = L('侧边括号', 'Side bracket');
       body = `<div class="field"><input type="text" id="qText" placeholder="${L('如 (Ub)n、Smear、Dimer、IgG HC', 'e.g. (Ub)n, Smear, Dimer, IgG HC')}" value="${esc(a.text)}"></div>
@@ -457,8 +499,9 @@
           <input type="range" id="qAt" min="0" max="100" step="1" value="${at}"><output id="qAtOut">${at}%</output></div>
         <p class="hint">${L('用于注明染色方法、抗体或曝光时间；拖动滑杆可让它避开 Marker 数字或其它文字。角度可自由旋转（默认左 -90°、右 90°、下方 0°）。*斜体* 写法同泳道名。', 'For the stain, antibody or exposure time. Drag the slider so it clears the marker numbers or other text. The angle is free (default −90° left, 90° right, 0° below). *italic* works as in lane names.')}</p>`;
     }
-    pop.innerHTML = `${popHead(title)}${body}${ptField('qPt', a.pt)}${weightField('qWeight', a.weight)}${colorField('qColor',a.color)}
+    pop.innerHTML = `${popHead(title)}${body}${ptField('qPt', a.pt)}<div class="pop-typo-row">${weightField('qWeight', a.weight)}${colorField('qColor',a.color)}</div>
       <div class="actions"><button class="btn sm danger" id="qDel">${L('删除', 'Delete')}</button><button class="btn sm primary" id="qOk">${L('完成', 'Done')}</button></div>`;
+    syncOpenBoxOffset(true);
     placePop(anchor);
     const upd = () => App.refresh();
     const q = id => pop.querySelector('#' + id);
@@ -504,8 +547,35 @@
       q('qArrowLen').addEventListener('input', e => { a.arrowLen = +e.target.value / 100; if (out) out.textContent = e.target.value + '%'; upd(); });
       q('qArrowLen').addEventListener('change', () => App.commit());
     }
-    if (q('qDash')) q('qDash').addEventListener('change', e => { a.dash = e.target.value === '1'; upd(); G.Editor.draw(); });
-    if (q('qZoom')) q('qZoom').addEventListener('change', e => { a.zoom = +e.target.value; upd(); G.Editor.draw(); });
+    if (q('qDash')) q('qDash').addEventListener('change', e => { a.dash = e.target.value === '1'; G.Editor.draw(); App.commit(); });
+    if (q('qZoom')) q('qZoom').addEventListener('change', e => {
+      a.zoom = +e.target.value;
+      syncOpenBoxOffset();
+      placePop(anchor);
+      G.Editor.draw();
+      App.commit();
+    });
+    if (q('qInsetPos')) q('qInsetPos').addEventListener('click', e => {
+      const btn = e.target.closest('[data-inset-pos]');
+      if (!btn) return;
+      a.insetPos = G.Render.insetPos(btn.dataset.insetPos);
+      delete a.insetDx; delete a.insetDy;
+      syncOpenBoxOffset();
+      App.commit();
+      if (!popPos && popAnno?.kind === 'box') {
+        requestAnimationFrame(() => {
+          if (!popPos && popAnno?.kind === 'box' && !pop.classList.contains('hidden')) {
+            placePop(prev.querySelector(`g[data-edit="box"][data-inset="1"][data-k="${popAnno.k}"]`) || anchor);
+          }
+        });
+      }
+    });
+    if (q('qInsetReset')) q('qInsetReset').onclick = () => {
+      if (!hasInsetOffset(a)) return;
+      delete a.insetDx; delete a.insetDy;
+      syncOpenBoxOffset();
+      App.commit();
+    };
     if (q('qSide')) q('qSide').addEventListener('change', e => { a.side = e.target.value; upd(); });
     if (q('qPos')) q('qPos').addEventListener('change', e => { a.pos = e.target.value; upd(); });
     // dragging the slider only previews; letting go records one undo step
@@ -525,6 +595,7 @@
     if (!a) return;
     closeEd(false);
     popK = k; popAnno = null; App.selArrow = k;
+    pop.classList.remove('pop-box');
     const info = App.estimateInfo(a.y), est = info && info.bp;
     // honest about where the number comes from: which marker(s), and whether it lies outside the ladder
     let estHtml = L('没有可用的 Marker，无法估算大小', 'No usable marker; the size cannot be estimated');
@@ -545,7 +616,7 @@
       <div class="field inline"><label class="inline-label">${L('位置', 'Side')}</label>
         <select id="pSide" style="width:auto"><option value="">${L('自动', 'Auto')}</option><option value="right">${L('右侧', 'Right')}</option><option value="left">${L('左侧', 'Left')}</option></select>
         <span class="hint" style="margin:0">${L('上下位置在原图上拖品红线', 'Drag the magenta line on the image to move it')}</span></div>
-      ${ptField('pPt', a.pt)}${weightField('pWeight', a.weight)}${colorField('pColor',a.color)}
+      ${ptField('pPt', a.pt)}<div class="pop-typo-row">${weightField('pWeight', a.weight)}${colorField('pColor',a.color)}</div>
       <div class="actions"><button class="btn sm danger" id="pDel">${L('删除', 'Delete')}</button><button class="btn sm primary" id="pOk">${L('完成', 'Done')}</button></div>`;
     pop.querySelector('#pSide').value = a.side || '';
     pop.querySelector('#pSym').value = a.sym || 'arrow';
@@ -577,7 +648,26 @@
   });
 
   /* ---------- preview pointer handling ---------- */
-  let press = null, dragLabel = null, dragNote = null, noteDragged = false;
+  let press = null, dragLabel = null, dragNote = null, noteDragged = false, dragInset = null, insetDragged = false;
+  function endInsetDrag(commit) {
+    if (!dragInset) return;
+    const d = dragInset; dragInset = null;
+    prev.classList.remove('dragging-inset');
+    try { if (d.id != null && prev.hasPointerCapture && prev.hasPointerCapture(d.id)) prev.releasePointerCapture(d.id); } catch (_) {}
+    if (d.moved && App.S === d.state && App.S?.boxes?.includes(d.b)) {
+      if (commit) {
+        insetDragged = true;
+        setTimeout(() => { insetDragged = false; }, 100);
+        App.commit();
+        syncOpenBoxOffset();
+      } else {
+        if (d.dx0) d.b.insetDx = d.dx0; else delete d.b.insetDx;
+        if (d.dy0) d.b.insetDy = d.dy0; else delete d.b.insetDy;
+        syncOpenBoxOffset();
+        App.refresh();
+      }
+    }
+  }
   const laneAt = (x, y, dragging) => {
     const el = document.elementFromPoint(x, y);
     const g = el && el.closest && el.closest('g[data-edit="lane"]');
@@ -639,6 +729,24 @@
       const t = S().labels[+g.dataset.k];
       if (t) { dragLabel = { t, x: e.clientX, y: e.clientY, moved: false }; try { g.setPointerCapture && g.setPointerCapture(e.pointerId); } catch (_) {} }
     }
+    else if (g.dataset.edit === 'box' && g.dataset.inset === '1' && !App.mode) {
+      const k = +g.dataset.k, b = S().boxes && S().boxes[k], svg = prev.querySelector('svg');
+      const ctm = svg && svg.getScreenCTM && svg.getScreenCTM();
+      if (b && ctm && ctm.a > 0 && ctm.d > 0) {
+        if (e.button != null && e.button !== 0) return;
+        e.preventDefault();
+        dragInset = {
+          b, k, state: S(), id: e.pointerId,
+          x: e.clientX, y: e.clientY,
+          sx: ctm.a, sy: ctm.d,
+          dx0: Number.isFinite(+b.insetDx) ? +b.insetDx : 0,
+          dy0: Number.isFinite(+b.insetDy) ? +b.insetDy : 0,
+          moved: false
+        };
+        insetDragged = false;
+        try { prev.setPointerCapture && prev.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    }
     else if (g.dataset.edit === 'note') {
       const n = S().notes[+g.dataset.k], svg = prev.querySelector('svg'), at = n && noteFig(n);
       if (at && svg && svg.createSVGPoint && svg.getScreenCTM) {
@@ -660,6 +768,18 @@
     requestAnimationFrame(() => { if (S() === st && st.groups[k] === g && !App.mode) openEd('group', k); });
   }
   window.addEventListener('pointermove', e => {
+    if (dragInset) {
+      if (dragInset.id != null && e.pointerId != null && e.pointerId !== dragInset.id) return;
+      if (App.S !== dragInset.state || !App.S?.boxes?.includes(dragInset.b)) { endInsetDrag(false); return; }
+      if (!dragInset.moved && Math.abs(e.clientX - dragInset.x) + Math.abs(e.clientY - dragInset.y) <= 5) return;
+      if (e.cancelable) e.preventDefault();
+      dragInset.b.insetDx = Math.round((dragInset.dx0 + (e.clientX - dragInset.x) / dragInset.sx) * 100) / 100;
+      dragInset.b.insetDy = Math.round((dragInset.dy0 + (e.clientY - dragInset.y) / dragInset.sy) * 100) / 100;
+      if (!dragInset.moved) { dragInset.moved = true; prev.classList.add('dragging-inset'); }
+      syncOpenBoxOffset();
+      App.refresh();
+      return;
+    }
     if (dragNote) {
       if (!dragNote.moved && Math.abs(e.clientX - dragNote.x) + Math.abs(e.clientY - dragNote.y) <= 6) return;
       const st = App.S;
@@ -686,6 +806,11 @@
     if (press.moved) { const l = laneAt(e.clientX, e.clientY, true); if (l != null) press.end = l; highlight(press.src, press.end); }
   });
   window.addEventListener('pointerup', e => {
+    if (dragInset) {
+      if (dragInset.id != null && e.pointerId != null && e.pointerId !== dragInset.id) return;
+      endInsetDrag(true);
+      return;
+    }
     if (dragNote) {
       const d = dragNote; dragNote = null;
       if (d.moved) { noteDragged = true; App.commit(); }
@@ -711,8 +836,13 @@
     else if (!p.moved) openEd('lane', p.src);
   });
   // the browser took the touch for scrolling the figure
-  window.addEventListener('pointercancel', () => { if (press) { press = null; if (groupStart == null) highlight(null); } dragLabel = null; dragNote = null; });
+  window.addEventListener('pointercancel', e => {
+    if (dragInset && (dragInset.id == null || e.pointerId == null || e.pointerId === dragInset.id)) endInsetDrag(false);
+    if (press) { press = null; if (groupStart == null) highlight(null); }
+    dragLabel = null; dragNote = null;
+  });
   prev.addEventListener('click', e => {
+    if (insetDragged) { insetDragged = false; return; }
     if (noteDragged) { noteDragged = false; return; }
     if (!S()) return;
     if (App.mode === 'arrow' || App.mode === 'marker-lane' || App.mode === 'note' || App.mode === 'note-arrow') {
@@ -748,16 +878,23 @@
 
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (dragInset) { e.preventDefault(); endInsetDrag(false); return; }
     if (popK >= 0 || popAnno) closePop();
     else if (App.mode) setMode(null);
   });
 
   // drop open editors without writing them back (undo, redo, a new image): they belong to the old state
   function reset() {
+    endInsetDrag(false);
     if (edit) { edit = null; fed.classList.add('hidden'); bar.classList.add('hidden'); }
-    if (popK >= 0 || popAnno) { popK = -1; popAnno = null; pop.classList.add('hidden'); }
+    if (popK >= 0 || popAnno) { popK = -1; popAnno = null; pop.classList.remove('pop-box'); pop.classList.add('hidden'); }
   }
   App.on(w => { if (w === 'loaded') reset(); });
+  G.I18N.onChange(() => {
+    if (pop.classList.contains('hidden') || !S()) return;
+    if (popK >= 0 && S().arrows[popK]) arrowPopover(popK, prev.querySelector(`g[data-edit="arrow"][data-k="${popK}"]`) || prev);
+    else if (popAnno) annoPopover(popAnno.kind, popAnno.k, prev.querySelector(`g[data-edit="${popAnno.kind}"][data-k="${popAnno.k}"]`) || prev);
+  });
 
   G.FigEdit = {
     setMode, arrowPopover, annoPopover, openEd, closePop, reset, colorField, bindColor, weightField,
@@ -768,6 +905,7 @@
         const el = prev.querySelector(`g[data-edit="lane"][data-src="${edit.id}"]`);
         if (el) el.classList.add('active');
       }
+      syncOpenBoxOffset();
     }
   };
 })(window);

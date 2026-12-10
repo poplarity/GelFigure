@@ -306,6 +306,7 @@
      * that put the condition matrix nearest the gel can switch back with laneNamesAboveConditions. */
     const namesFirst = st.laneNamesAboveConditions !== true;
     let rowNameX = -st.labelGapPt * 2;
+    const condLeftOcc = [];
     /* In the legacy order the condition rows sit directly on the gel, where their left-hand names can
      * collide with the marker unit header anchored in the side margin. Measure and shift only then. */
     const shiftConditionsForUnits = () => {
@@ -388,8 +389,10 @@
         });
         const nm = c.name || (P ? G.L('条件', 'Condition') : '');
         if (nm) {
+          const nmW = measure(nm, cp, cw);
           els.push(ed(`data-edit="condname" data-r="${c.r}"`, textEl(nm, rowNameX, yTop, cp, 'end', c.name ? ` fill="${annotationColor(c.color)}"` : phStyle, cw)));
-          grow(rowNameX - measure(nm, cp, cw), yTop - cp, 0, yTop);
+          grow(rowNameX - nmW, yTop - cp, 0, yTop);
+          condLeftOcc.push({ y0: yTop - cp, y1: yTop + cp * 0.3, ext: Math.max(0, -(rowNameX - nmW)) });
         }
         yTop -= cp * 1.3;
       }
@@ -551,46 +554,31 @@
       else { grow(-end, y1, 0, y2); reach.left = Math.max(reach.left, end); }
     });
 
-    // ---- region boxes on the gel, optionally enlarged beside the figure ----
+    // ---- region boxes on the gel, optionally enlarged beside/below the figure ----
     const darkBg = !!S.bright !== !!S.levels.invert;
     const boxCol = darkBg ? '#fff' : '#000';
     const boxes = (S.boxes || []);
-    let insetY = 0;
+    const pendingInsets = [];
     boxes.forEach((b, k) => {
+      const idx = b.k != null ? b.k : k;
       const x0 = gel.map(b.x) * sc, x1 = gel.map(b.x + b.w, 'end') * sc, y0 = b.y * sc, y1 = (b.y + b.h) * sc;
       const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
       const dash = b.dash !== false ? ` stroke-dasharray="${f(pt * 0.45)} ${f(pt * 0.3)}"` : '';
       const sw = f(Math.max(lw, 0.5));
-      const attrs = `data-edit="box" data-k="${b.k != null ? b.k : k}"`;
+      const attrs = `data-edit="box" data-k="${idx}"`;
       const label = b.text || '', bp = b.pt || pt;
       // the label sits just above the box in the box colour; a box at the top edge of the gel takes
       // it inside, so it never runs into the lane names or the +/− rows above the gel
       const inside = y0 - bp * 1.3 < 0, ly = inside ? y0 + bp * 1.05 : y0 - bp * 0.3, col = annotationColor(b.color, boxCol), lcol = col;
       const lx = inside ? x0 + bp * 0.3 : x0;
+      const labelW = label ? measure(label, bp, b.weight) : 0;
       // in the preview only the frame is clickable, so clicks inside still reach the gel (arrow tool)
       const hitB = P ? `<rect x="${f(x0)}" y="${f(y0)}" width="${f(bw)}" height="${f(bh)}" fill="none" stroke="transparent" stroke-width="${f(pt * 0.9)}" pointer-events="stroke"/>` : '';
       els.push(ed(attrs, hitB + `<rect x="${f(x0)}" y="${f(y0)}" width="${f(bw)}" height="${f(bh)}" fill="none" stroke="${col}" stroke-width="${sw}"${dash}/>` +
         (label ? textEl(label, lx, ly, bp, 'start', ` fill="${lcol}"`, b.weight) : '')));
-      if (label) grow(lx, ly - bp, lx + measure(label, bp, b.weight), ly + bp * .3);
+      if (label) grow(lx, ly - bp, lx + labelW, ly + bp * .3);
       const z = +b.zoom || 0;
-      if (z >= 2) {
-        // enlarged copy of the boxed region, right of everything, from the same raster (no resampling
-        // in the file: the viewer scales it), framed the same way and carrying the same label
-        let iw = bw * z, ih = bh * z;
-        const maxH = Math.max(H, pt * 6);
-        if (ih > maxH) { iw *= maxH / ih; ih = maxH; }
-        const iy = Math.max(insetY, Math.min(y0, Math.max(0, H - ih)));
-        // beside the gel, past only what occupies the right side at the inset's own heights
-        let clear = 0;
-        occ.right.filter(o => !(iy + ih < o.y0 - pt || iy - pt * 1.4 > o.y1 + pt)).forEach(o => { clear = Math.max(clear, o.ext); });
-        const ix = W + clear + pt * 1.2;
-        els.push(ed(attrs, `<svg x="${f(ix)}" y="${f(iy)}" width="${f(iw)}" height="${f(ih)}" viewBox="${f(x0)} ${f(y0)} ${f(bw)} ${f(bh)}" preserveAspectRatio="none" overflow="hidden">` +
-          `<image x="0" y="0" width="${f(W)}" height="${f(H)}" preserveAspectRatio="none" href="${imgHref}" xlink:href="${imgHref}"/></svg>` +
-          `<rect x="${f(ix)}" y="${f(iy)}" width="${f(iw)}" height="${f(ih)}" fill="none" stroke="${annotationColor(b.color)}" stroke-width="${sw}"${dash}/>` +
-          (label ? textEl(label, ix, iy - bp * 0.3, bp, 'start', ` fill="${annotationColor(b.color)}"`, b.weight) : '')));
-        grow(ix, iy - (label ? bp * 1.3 : 0), ix + Math.max(iw, label ? measure(label, bp, b.weight) : 0), iy + ih);
-        insetY = iy + ih + pt * 1.6;
-      }
+      if (z >= 2) pendingInsets.push({ b, idx, x0, y0, bw, bh, z, sw, dash, label, bp, labelW });
     });
 
     /* ---- notes drawn inside the gel: free text and arrows placed by the user ----
@@ -682,13 +670,82 @@
       else if (t.pos === 'right') { x = box.x1 + lp * 0.45 + hw; y = H * alongGel(t, hh * 2, H); }
       else { x = box.x0 - lp * 0.45 - hw; y = H * alongGel(t, hh * 2, H); }
       els.push(ed(attrs, `<g transform="translate(${f(x)},${f(y)}) rotate(${f(ang)})">${textEl(text, 0, 0, lp, 'middle', extra, t.weight)}</g>`));
+      let lx0 = Infinity, ly0 = Infinity, lx1 = -Infinity, ly1 = -Infinity;
       for (const [lx, ly] of [[-tw / 2, -v.ascent], [tw / 2, -v.ascent], [tw / 2, v.descent], [-tw / 2, v.descent]]) {
         const gx = x + lx * cs - ly * sn, gy = y + lx * sn + ly * cs;
+        lx0 = Math.min(lx0, gx); ly0 = Math.min(ly0, gy);
+        lx1 = Math.max(lx1, gx); ly1 = Math.max(ly1, gy);
         grow(gx, gy, gx, gy);
       }
+      if (t.pos === 'right' && lx1 > W) occ.right.push({ y0: ly0, y1: ly1, ext: lx1 - W });
+      else if (t.pos !== 'below' && lx0 < 0) occ.left.push({ y0: ly0, y1: ly1, ext: -lx0 });
       if (t.pos === 'below' && Math.abs(ang) < 1) belowY += lp * 1.3;
       else if (t.pos === 'below') belowY += hh * 2 + lp * 0.3;
     });
+
+    // ---- enlarged region insets (right / bottom / left, plus optional manual pt offset) ----
+    if (pendingInsets.length) {
+      const bottomBaseY = Math.max(H, box.y1);
+      let insetRightY = 0, insetLeftY = 0;
+      const bottomRows = [];
+      pendingInsets.forEach(({ b, idx, x0, y0, bw, bh, z, sw, dash, label, bp, labelW }) => {
+        // enlarged copy of the boxed region from the same raster (no resampling in the file: the viewer
+        // scales it), framed the same way and carrying the same label
+        let iw = bw * z, ih = bh * z;
+        const maxH = Math.max(H, pt * 6);
+        if (ih > maxH) { iw *= maxH / ih; ih = maxH; }
+        const pos = insetPos(b.insetPos);
+        const unitW = Math.max(iw, labelW);
+        let baseX, baseY;
+        if (pos === 'bottom') {
+          const gapX = pt * 1.6, gapY = pt * 1.2, spanW = Math.max(W, unitW);
+          const wantX = Math.max(0, Math.min(x0, spanW - unitW));
+          let rowIdx = 0, chosenX = wantX;
+          while (true) {
+            const row = bottomRows[rowIdx] || (bottomRows[rowIdx] = { items: [], maxTotalH: 0 });
+            const hits = x => row.items.some(it => !(x + unitW + gapX <= it.x || x >= it.x + it.w + gapX));
+            if (!hits(wantX)) { chosenX = wantX; break; }
+            const cands = [0, ...row.items.map(it => it.x + it.w + gapX)]
+              .filter(x => x >= 0 && x + unitW <= spanW + 0.01 && !hits(x))
+              .sort((a, q) => Math.abs(a - wantX) - Math.abs(q - wantX));
+            if (cands.length) { chosenX = cands[0]; break; }
+            rowIdx++;
+          }
+          let rowTop = bottomBaseY + gapY;
+          for (let r = 0; r < rowIdx; r++) rowTop += bottomRows[r].maxTotalH + gapY;
+          const labelPad = label ? bp * 1.2 : 0;
+          baseX = chosenX; baseY = rowTop + labelPad;
+          bottomRows[rowIdx].items.push({ x: chosenX, w: unitW });
+          bottomRows[rowIdx].maxTotalH = Math.max(bottomRows[rowIdx].maxTotalH, labelPad + ih);
+        } else if (pos === 'left') {
+          const iy0 = Math.max(insetLeftY, Math.min(y0, Math.max(0, H - ih)));
+          const topY = iy0 - (label ? bp * 1.4 : 0);
+          let clear = 0;
+          occ.left.concat(condLeftOcc).filter(o => !(iy0 + ih < o.y0 - pt || topY > o.y1 + pt)).forEach(o => { clear = Math.max(clear, o.ext); });
+          baseX = -clear - pt * 1.2 - unitW; baseY = iy0;
+          insetLeftY = iy0 + ih + pt * 1.6;
+        } else {
+          const iy0 = Math.max(insetRightY, Math.min(y0, Math.max(0, H - ih)));
+          let clear = 0;
+          occ.right.filter(o => !(iy0 + ih < o.y0 - pt || iy0 - pt * 1.4 > o.y1 + pt)).forEach(o => { clear = Math.max(clear, o.ext); });
+          baseX = W + clear + pt * 1.2; baseY = iy0;
+          insetRightY = iy0 + ih + pt * 1.6;
+        }
+        const dx = Number.isFinite(+b.insetDx) ? +b.insetDx : 0;
+        const dy = Number.isFinite(+b.insetDy) ? +b.insetDy : 0;
+        const ix = baseX + dx, iy = baseY + dy;
+        const insetCol = annotationColor(b.color);
+        const hitTop = label ? bp * 1.15 : 0;
+        const hitI = P ? `<rect data-inset-hit="1" x="${f(ix)}" y="${f(iy - hitTop)}" width="${f(unitW)}" height="${f(ih + hitTop)}" fill="transparent"/>` : '';
+        els.push(ed(`data-edit="box" data-inset="1" data-k="${idx}"`,
+          `<svg x="${f(ix)}" y="${f(iy)}" width="${f(iw)}" height="${f(ih)}" viewBox="${f(x0)} ${f(y0)} ${f(bw)} ${f(bh)}" preserveAspectRatio="none" overflow="hidden">` +
+          `<image x="0" y="0" width="${f(W)}" height="${f(H)}" preserveAspectRatio="none" href="${imgHref}" xlink:href="${imgHref}"/></svg>` +
+          `<rect x="${f(ix)}" y="${f(iy)}" width="${f(iw)}" height="${f(ih)}" fill="none" stroke="${insetCol}" stroke-width="${sw}"${dash}/>` +
+          (label ? textEl(label, ix, iy - bp * 0.3, bp, 'start', ` fill="${insetCol}"`, b.weight) : '') +
+          hitI));
+        grow(ix, iy - (label ? bp * 1.3 : 0), ix + unitW, iy + ih);
+      });
+    }
 
     // panel letter
     if (st.panelLetter) {
@@ -707,5 +764,7 @@
     return { svg, w: vw, h: vh, angle, warnings, overlaps, scale: sc, vx, vy, gelW: W, gelH: H, minPt: usedMin === Infinity ? pt : usedMin, fontFamily: family };
   }
 
-  G.Render = { build, composeGel, measure: measureText, wrapText, MM, laneBounds, fontName, fontStack, labelAngle, annotationColor, fontNames: Object.freeze(Object.keys(FONTS)) };
+  const insetPos = v => v === 'bottom' || v === 'left' ? v : 'right';
+
+  G.Render = { build, composeGel, measure: measureText, wrapText, MM, laneBounds, fontName, fontStack, labelAngle, insetPos, annotationColor, fontNames: Object.freeze(Object.keys(FONTS)) };
 })(window);

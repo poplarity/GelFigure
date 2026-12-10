@@ -454,7 +454,17 @@
           perMarker: e ? e.perMarker.map(p => ({ well: p.lane + 1, size: Math.round(p.bp * 10) / 10, bp: Math.round(p.bp), extrapolated: p.extrap })) : [] };
       }),
       groups: S.groups.map(g => ({ fromWell: Math.min(g.from, g.to) + 1, toWell: Math.max(g.from, g.to) + 1, text: g.text, fontPt: g.pt || null, color:g.color==='red'?'red':'default' })),
-      regionBoxes: (S.boxes || []).map(b => ({ text: b.text, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), dashed: b.dash !== false, enlarged: b.zoom >= 2 ? b.zoom : null, color:b.color==='red'?'red':'default' })),
+      regionBoxes: (S.boxes || []).map(b => {
+        const pos = G.Render.insetPos(b.insetPos);
+        const dx = Number.isFinite(+b.insetDx) ? Math.round(+b.insetDx * 100) / 100 : 0;
+        const dy = Number.isFinite(+b.insetDy) ? Math.round(+b.insetDy * 100) / 100 : 0;
+        return {
+          text: b.text, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h),
+          dashed: b.dash !== false, enlarged: b.zoom >= 2 ? b.zoom : null,
+          ...(b.zoom >= 2 ? { insetPosition: pos, ...(dx || dy ? { insetOffsetPt: { x: dx, y: dy } } : {}) } : {}),
+          color: b.color === 'red' ? 'red' : 'default'
+        };
+      }),
       brackets: (S.brackets || []).map(b => {
         const s1 = A.estimateBp(Math.min(b.y1, b.y2)), s2 = A.estimateBp(Math.max(b.y1, b.y2));
         return { text: b.text, y1: Math.round(b.y1), y2: Math.round(b.y2), side: b.side || 'auto', color:b.color==='red'?'red':'default',
@@ -483,7 +493,9 @@
     // the inset is shrunk to the gel height when the enlarged box would be taller than the gel
     R.boxes.filter(b => b.zoom >= 2).forEach(b => {
       const z = Math.round(Math.min(b.zoom, S.crop.h / b.h) * 10) / 10;
-      h.push(`The boxed region${b.text ? ` (${b.text})` : ''} is shown enlarged ${z}× on the right.`);
+      const pos = G.Render.insetPos(b.insetPos);
+      const where = pos === 'bottom' ? 'below' : pos === 'left' ? 'on the left' : 'on the right';
+      h.push(`The boxed region${b.text ? ` (${b.text})` : ''} is shown enlarged ${z}× ${where}.`);
     });
     if (lv.gamma !== 1) h.push(`A non-linear gamma adjustment (γ = ${lv.gamma}) was applied to the whole image.`);
     const shown = S.markers.filter(m => !S.lanes[m.lane].hidden && G.Ladders.get(m.ladderId));

@@ -484,7 +484,7 @@
     <li><b>Text sizes / marker labels</b>: use “Fonts &amp; sizes” above the figure, click a marker number, or double-click an existing marker lane on the raw image. Drag the panel title to move it aside. Marker controls stay open for show/hide and delete. Hiding preserves calibration; deleting removes the anchor too. Undo or re-position the band to restore a deleted mark.</li>
     <li><b>Lane-name rotation</b>: use “Name angle” above the figure. Auto keeps the existing layout rule; presets, the slider or numeric input set 0–90° for all lane names. Choose Auto to restore it. The angle is included in projects, styles and exports.</li>
     <li><b>Individual names, line breaks and text formatting</b>: click a lane name, press <code>Shift+Enter</code> (or click <b>↵ New line</b>) for multi-line names, and select text for Upright, Italic, x² or x₂. With no selection the whole name is formatted; click x²/x₂ again to restore the baseline. Clear removes local formatting and follows the shared face. Ctrl/⌘+Z undoes edits while typing. Shared size/angle settings remain the default; enable “Individual lane settings” only when needed, and untick to follow shared settings again.</li>
-    <li><b>Region box</b>: drag a rectangle on the image; optionally show it enlarged beside the figure. <b>Side bracket</b>: drag over a size range (smear, (Ub)n). <b>Side text</b>: stain, antibody or exposure beside or below the gel; drag it along the edge (or use the position slider) to clear other labels. A target band can also be marked <code>*</code> (non-specific), <code>#</code> or <code>†</code>.</li>
+    <li><b>Region box</b>: drag a rectangle on the image; optionally show it enlarged on the right, below or on the left of the figure, and drag the enlarged inset directly on the figure to fine-tune. <b>Side bracket</b>: drag over a size range (smear, (Ub)n). <b>Side text</b>: stain, antibody or exposure beside or below the gel; drag it along the edge (or use the position slider) to clear other labels. A target band can also be marked <code>*</code> (non-specific), <code>#</code> or <code>†</code>.</li>
     <li><b>A marker band is wrong</b>: check its lane and use the searchable ladder chooser; Apply and detect changes only that Marker. Open Review bands, choose a size and click its actual band on the image, then Done. Drag yellow lines to fine-tune (Alt disables snapping). Model previews do not change the figure. Favourites, custom models and backups are in Manage marker library; choose the target lane explicitly when saving a custom model for use. The diagram is schematic, not measured migration; predicted unmatched bands start hidden.</li>
     <li><b>Rotation</b>: annotations rotate with the image. Use the grid to judge by eye.</li>
   </ul>
@@ -520,7 +520,7 @@
     <li><b>字号 / Marker 显示</b>：成图上方“字体与字号”统一设置，也可点 Marker 数字或双击原图中已有的 Marker 泳道；面板可按住标题拖动移开。支持显示、隐藏和删除且不会自动收起。隐藏仍保留校准，删除同时移除定位点；可撤销或重新定位恢复。</li>
     <li><b>泳道名旋转</b>：点成图上方“泳道名角度”。默认自动沿用原有排版规则；可选预设、拖动滑块或输入 0–90°，对所有泳道名生效。选回“自动”即可恢复，角度会随项目、样式和导出保存。</li>
     <li><b>单个名称、换行与局部格式</b>：点泳道名，按 <code>Shift+Enter</code> 或点工具栏“<b>↵ 换行</b>”可手动分行；选中文字可设正体、斜体、上标、下标；未选中则作用于整段，再点一次上/下标可恢复基线。“清除格式”恢复统一字形，输入时可用 Ctrl/⌘+Z 撤销。默认统一字号与角度，按需开启“此泳道单独设置”，取消勾选即可恢复统一。</li>
-    <li><b>区域框</b>：在原图上拖出矩形，可选在成图旁放大展示。<b>侧边括号</b>：在原图上拖过一段区域（拖尾、多聚体）。<b>侧边文字</b>：染色方法、抗体、曝光时间，放在胶图侧边或下方；可拖动（或用位置滑杆）沿胶边移动，避开其它文字。目标条带也可标成 <code>*</code>（非特异条带）、<code>#</code> 或 <code>†</code>。</li>
+    <li><b>区域框</b>：在原图上拖出矩形，可选在成图右侧、下方或左侧放大展示，并可在成图上直接拖动放大图微调位置。<b>侧边括号</b>：在原图上拖过一段区域（拖尾、多聚体）。<b>侧边文字</b>：染色方法、抗体、曝光时间，放在胶图侧边或下方；可拖动（或用位置滑杆）沿胶边移动，避开其它文字。目标条带也可标成 <code>*</code>（非特异条带）、<code>#</code> 或 <code>†</code>。</li>
     <li><b>Marker 条带不对</b>：先核对泳道，再点型号搜索预览；“应用并识别”只改这一个 Marker。打开“核对条带”，选大小、点原图实际条带，最后点“完成”；拖黄线微调，Alt 关闭吸附。常用、自定义和备份在“Marker 库管理”；自定义型号默认仅保存，使用时需明确选择目标泳道。图例仅作示意；未匹配到的预测条带默认隐藏。</li>
     <li><b>旋转</b>：标注会跟着图一起转；可打开参考网格目测。</li>
   </ul>
@@ -700,14 +700,16 @@
   </div>
 </div></div>
 
-<div id="preflightDlg" class="dlg hidden"><div class="dlg-body pf">
-  <h3 data-en="Pre-flight check">导出前检查</h3>
+<div id="preflightDlg" class="dlg hidden"><div class="dlg-body pf" role="dialog" aria-modal="true" aria-labelledby="pfTitle">
+  <button class="dlg-x" id="pfClose" title="关闭" data-en-title="Close" aria-label="Close">×</button>
+  <h3 id="pfTitle" data-en="Pre-flight check">导出前检查</h3>
+  <p class="pf-lead" id="pfLead"></p>
   <div id="pfList"></div>
   <div class="pf-actions">
     <label class="switch"><input type="checkbox" id="pfOff"><span data-en="Don’t check again">以后不再检查</span></label>
     <span class="flex"></span>
     <button class="btn" id="pfBack" data-en="Go back and fix">返回修改</button>
-    <button class="btn primary" id="pfGo" data-en="Export anyway">仍然导出</button>
+    <button class="btn primary" id="pfGo" data-en="Export anyway" data-zh="仍然导出">仍然导出</button>
   </div>
 </div></div>
 

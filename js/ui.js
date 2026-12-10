@@ -39,7 +39,7 @@
       const d = document.createElement('div');
       d.innerHTML = `<span>⚠ ${esc(w)}</span>`;
       const x = document.createElement('button'); x.textContent = '×'; x.title = L('不再提示', 'Dismiss');
-      x.onclick = () => { dismissed.add(w); d.remove(); };
+      x.onclick = () => { dismissed.add(w); d.remove(); if (S()) updatePreview(); };
       d.appendChild(x); box.appendChild(d);
     });
   }
@@ -187,6 +187,7 @@
   G.I18N.onChange(() => {
     renderFavs(); renderExposures(); ladderStatus(); renderPresetCard();
     if (!$('presetDlg').classList.contains('hidden')) renderPresetLadders();
+    if (pfSession && !$('preflightDlg').classList.contains('hidden')) renderPreflightSession();
     if (S()) App.emit('change');
     else offerDraft();
   });
@@ -211,7 +212,10 @@
       App.removeLane(App.selLane); App.selLane = -1; App.commit();
       toast(L('已删除泳道（Ctrl/⌘+Z 可撤销）', 'Lane deleted (Ctrl/⌘+Z to undo)'));
     }
-    if (e.key === 'Escape') $('helpDlg').classList.add('hidden');
+    if (e.key === 'Escape') {
+      if (pfSession && !$('preflightDlg').classList.contains('hidden')) { e.preventDefault(); pfSession.close(false); return; }
+      $('helpDlg').classList.add('hidden');
+    }
   });
   const baseName = () => (S() ? S().file.name.replace(/\.[^.]+$/, '') : 'gel');
   $('dpiTop').addEventListener('change', done(e => { S().style.dpi = +e.target.value; }));
@@ -220,47 +224,105 @@
   /* ---------- export (with pre-flight) ---------- */
   $('preflightOn').checked = App.prefs().preflight !== false;
   $('preflightOn').addEventListener('change', e => App.setPref('preflight', e.target.checked));
-  // resolves true = go ahead, false = user went back to fix
-  function preflight() {
-    return new Promise(resolve => {
-      if (App.prefs().preflight === false) return resolve(true);
-      const items = App.preflight(), serious = items.filter(i => i.level === 'block' || i.level === 'warn');
-      if (!serious.length) return resolve(true);
-      const lab = { block: L('需处理', 'Fix'), warn: L('注意', 'Warning'), info: L('提示', 'Note') };
-      const box = $('pfList');
-      box.innerHTML = items.map((it, k) => `<div class="pf-item"><span class="lv ${it.level}">${lab[it.level]}</span><span class="tx">${esc(it.text)}</span>${it.fix ? `<button class="btn sm" data-fix="${k}">${esc(it.fix.label)}</button>` : ''}</div>`).join('');
-      box.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => { items[+b.dataset.fix].fix.run(); App.commit(); b.disabled = true; b.textContent = L('已修正', 'Fixed'); });
-      $('pfOff').checked = false;
-      $('preflightDlg').classList.remove('hidden');
-      const close = ok => { $('preflightDlg').classList.add('hidden'); if ($('pfOff').checked) { App.setPref('preflight', false); $('preflightOn').checked = false; } resolve(ok); };
-      $('pfBack').onclick = () => close(false);
-      $('pfGo').onclick = () => close(true);
-    });
-  }
-  async function exportRaster(kind) {
-    if (needImage()) return;
-    if (!(await preflight())) return;
-    App.busy(true, L('正在导出…', 'Exporting…'));
-    try {
-      const f = App.buildFigure(false), dpi = S().style.dpi, eff = Math.round(App.effectiveDpi()), fmt = kind === 'tiff' ? 'TIFF' : 'PNG';
-      if (kind === 'tiff') await G.Export.exportTIFF(f.svg, f.w, f.h, dpi, `${baseName()}_figure_${dpi}dpi.tif`, S());
-      else await G.Export.exportPNG(f.svg, f.w, f.h, dpi, `${baseName()}_figure_${dpi}dpi.png`, S());
-      toast(L(`已导出 ${dpi} dpi ${fmt}`, `Exported ${dpi} dpi ${fmt}`) + (eff < dpi ? L(`（胶图本身 ${eff} dpi）`, ` (the gel itself is ${eff} dpi)`) : ''));
-      G.dispatchEvent(new Event('gelfigure-figure-exported'));
-    } catch (e) { alert(e.message); } finally { App.busy(false); }
-  }
-  $('btnPNG').onclick = () => exportRaster('png');
-  $('btnTIFF').onclick = () => exportRaster('tiff');
-  $('btnPPTX').onclick = async () => {
-    if (needImage() || !(await preflight())) return;
+  async function runExportPPTX() {
     App.busy(true, L('正在生成可编辑 PPTX…', 'Building editable PPTX…'));
     try {
       await G.PPTX.exportFile(baseName() + '_figure.pptx');
       toast(L('已导出 PPTX：文字图形可编辑，选中图片 → 裁剪可调整显示范围', 'Exported PPTX: text and shapes are editable; select a picture → Crop to adjust its visible region'));
       G.dispatchEvent(new Event('gelfigure-figure-exported'));
     } catch (e) { alert(e.message); } finally { App.busy(false); }
+  }
+  let pfSession = null;
+  function renderPreflightSession() {
+    if (!pfSession || !S()) return;
+    const items = App.preflight();
+    const lab = { block: L('需处理', 'Fix'), warn: L('注意', 'Warning'), info: L('提示', 'Note') };
+    const seriousLeft = items.filter(i => i.level === 'block' || i.level === 'warn').length;
+    $('pfLead').textContent = seriousLeft
+      ? L(`发现 ${seriousLeft} 项可能影响成图清晰度或期刊规范的问题，可一键处理后继续：`, `Found ${seriousLeft} item${seriousLeft > 1 ? 's' : ''} that may affect figure sharpness or journal compliance:`)
+      : L('主要问题已修正完毕，可直接继续导出。', 'All flagged issues have been resolved — ready to export.');
+    const fixedHtml = pfSession.fixed.map(fn => `<div class="pf-item is-fixed"><span class="lv fixed">${L('已修正', 'Fixed')}</span><div class="pf-content"><span class="tx">${esc(fn())}</span></div></div>`).join('');
+    const itemsHtml = items.map((it, k) => {
+      const actions = [];
+      if (it.fix) actions.push(`<button type="button" class="btn sm pf-fix-btn" data-fix="${k}">${esc(it.fix.label)}</button>`);
+      if (it.altPptx) actions.push(`<button type="button" class="btn sm pf-pptx-btn" data-pf-pptx="${k}">${L('改导可编辑 PPTX', 'Export editable PPTX')}</button>`);
+      return `<div class="pf-item is-${it.level}"><span class="lv ${it.level}">${lab[it.level]}</span><div class="pf-content"><span class="tx">${esc(it.text)}</span>${actions.length ? `<div class="pf-item-actions">${actions.join('')}</div>` : ''}</div></div>`;
+    }).join('');
+    const box = $('pfList');
+    box.innerHTML = fixedHtml + itemsHtml;
+    const goZh = seriousLeft ? '仍然导出' : '继续导出', goEn = seriousLeft ? 'Export anyway' : 'Export now';
+    $('pfGo').setAttribute('data-zh', goZh);
+    $('pfGo').setAttribute('data-en', goEn);
+    $('pfGo').textContent = L(goZh, goEn);
+    box.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => {
+      const it = items[+b.dataset.fix];
+      if (!it || !it.fix) return;
+      const fallbackText = it.text;
+      const doneFn = typeof it.fix.doneLabel === 'function' ? it.fix.doneLabel : () => fallbackText;
+      it.fix.run();
+      pfSession.fixed.push(doneFn);
+      App.commit();
+      renderPreflightSession();
+    });
+    box.querySelectorAll('[data-pf-pptx]').forEach(b => b.onclick = () => {
+      if (!pfSession) return;
+      if (pfSession.targetKind === 'pptx') pfSession.close(true);
+      else { pfSession.close(false); runExportPPTX(); }
+    });
+  }
+  // resolves true = go ahead, false = user went back to fix (or switched to PPTX)
+  function preflight(targetKind = 'raster') {
+    return new Promise(resolve => {
+      if (App.prefs().preflight === false) return resolve(true);
+      const items = App.preflight(), serious = items.filter(i => i.level === 'block' || i.level === 'warn');
+      if (!serious.length) return resolve(true);
+      if (pfSession) pfSession.close(false);
+      const close = ok => {
+        if (!pfSession) return;
+        pfSession = null;
+        $('preflightDlg').classList.add('hidden');
+        if ($('pfOff').checked) { App.setPref('preflight', false); $('preflightOn').checked = false; }
+        resolve(ok);
+      };
+      pfSession = { targetKind, fixed: [], close };
+      $('pfOff').checked = false;
+      renderPreflightSession();
+      $('preflightDlg').classList.remove('hidden');
+      $('pfBack').onclick = () => close(false);
+      $('pfGo').onclick = () => close(true);
+      if ($('pfClose')) $('pfClose').onclick = () => close(false);
+      const firstAction = $('pfList').querySelector('[data-fix],[data-pf-pptx]') || $('pfBack');
+      firstAction?.focus({ preventScroll: true });
+    });
+  }
+  $('preflightDlg').addEventListener('click', e => { if (e.target === $('preflightDlg') && pfSession) pfSession.close(false); });
+  $('preflightDlg').addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !e.isComposing && pfSession) { e.preventDefault(); e.stopPropagation(); pfSession.close(false); }
+  });
+  async function exportRaster(kind) {
+    if (needImage()) return;
+    if (!(await preflight(kind))) return;
+    App.busy(true, L('正在导出…', 'Exporting…'));
+    try {
+      const f = App.buildFigure(false), dpi = S().style.dpi, eff = Math.round(App.effectiveDpi()), fmt = kind === 'tiff' ? 'TIFF' : 'PNG';
+      if (kind === 'tiff') await G.Export.exportTIFF(f.svg, f.w, f.h, dpi, `${baseName()}_figure_${dpi}dpi.tif`, S());
+      else await G.Export.exportPNG(f.svg, f.w, f.h, dpi, `${baseName()}_figure_${dpi}dpi.png`, S());
+      const msg = eff < 300
+        ? L(`已导出 ${fmt}：文字线条为 ${dpi} dpi，原胶当前宽度下为 ${eff} dpi（若显糊可缩窄胶宽或改导 PPTX）`, `Exported ${fmt}: text & lines at ${dpi} dpi, gel at ${eff} dpi (shrink gel width or export PPTX if soft)`)
+        : eff < dpi
+          ? L(`已导出 ${dpi} dpi ${fmt}（文字线条 ${dpi} dpi；原胶 ${eff} dpi，满足 300 dpi 投稿要求）`, `Exported ${dpi} dpi ${fmt} (text & lines ${dpi} dpi; gel ${eff} dpi, meets 300 dpi standard)`)
+          : L(`已导出 ${dpi} dpi ${fmt}`, `Exported ${dpi} dpi ${fmt}`);
+      toast(msg, eff < dpi ? 3800 : 2600);
+      G.dispatchEvent(new Event('gelfigure-figure-exported'));
+    } catch (e) { alert(e.message); } finally { App.busy(false); }
+  }
+  $('btnPNG').onclick = () => exportRaster('png');
+  $('btnTIFF').onclick = () => exportRaster('tiff');
+  $('btnPPTX').onclick = async () => {
+    if (needImage() || !(await preflight('pptx'))) return;
+    await runExportPPTX();
   };
-  $('btnSVG').onclick = async () => { if (needImage() || !(await preflight())) return; G.Export.exportSVG(App.buildFigure(false).svg, baseName() + '_figure.svg'); toast(L('已导出 SVG', 'Exported SVG'));G.dispatchEvent(new Event('gelfigure-figure-exported')); };
+  $('btnSVG').onclick = async () => { if (needImage() || !(await preflight('svg'))) return; G.Export.exportSVG(App.buildFigure(false).svg, baseName() + '_figure.svg'); toast(L('已导出 SVG', 'Exported SVG'));G.dispatchEvent(new Event('gelfigure-figure-exported')); };
   $('btnUncropped').onclick = () => { if (needImage()) return; App.renderFull(); G.Export.exportUncropped(S(), App.fullCanvas, baseName() + '_uncropped_same-processing.png'); toast(L('已导出未裁切图（与成图同处理）', 'Exported the uncropped image (same processing as the figure)')); };
   $('btnOriginal').onclick = () => { if (needImage()) return; G.Export.exportOriginal(S(), App.srcBuffer); toast(L('已导出原始文件', 'Exported the original file') + ' (SHA-256 ' + S().file.sha256.slice(0, 12) + '…)'); };
   $('btnLog').onclick = () => { if (needImage()) return; G.Export.download(new Blob([JSON.stringify(G.Export.processingLog(S()), null, 2)], { type: 'application/json' }), baseName() + '_processing_log.json'); };
@@ -1083,7 +1145,14 @@
       return `<div class="item${sel ? ' sel' : ''}"><span class="kind">${KIND[kind]}</span>
         <button class="btn sm ghost" data-qed="${kind}:${k}" style="flex:1;justify-content:flex-start">${esc(text || L('（未命名）', '(unnamed)'))}${note ? ` <span class="h3-note">${note}</span>` : ''}</button><button class="x" data-qdel="${kind}:${k}" title="${L('删除', 'Delete')}" aria-label="${L('删除', 'Delete')}">×</button></div>`;
     };
-    (st.boxes || []).forEach((b, k) => rows.push(qrow('box', k, b.text, b.zoom >= 2 ? L(`放大 ×${b.zoom}`, `×${b.zoom} inset`) : '')));
+    const INSET_POS = { right: L('右侧', 'right'), bottom: L('下方', 'below'), left: L('左侧', 'left') };
+    (st.boxes || []).forEach((b, k) => {
+      const moved = (Number.isFinite(+b.insetDx) && Math.abs(+b.insetDx) > 0.01) || (Number.isFinite(+b.insetDy) && Math.abs(+b.insetDy) > 0.01);
+      const note = b.zoom >= 2
+        ? [L(`放大 ×${b.zoom}`, `×${b.zoom} inset`), INSET_POS[G.Render.insetPos(b.insetPos)], moved ? L('已微调', 'nudged') : ''].filter(Boolean).join(' · ')
+        : '';
+      rows.push(qrow('box', k, b.text, note));
+    });
     (st.brackets || []).forEach((b, k) => rows.push(qrow('bracket', k, b.text, '')));
     (st.labels || []).forEach((t, k) => rows.push(qrow('label', k, t.text, [POS[t.pos] || '', atNote(t), Number.isFinite(+t.angle) ? `${Math.round(+t.angle)}°` : ''].filter(Boolean).join(' · '))));
     (st.notes || []).forEach((n, k) => {
@@ -1162,12 +1231,30 @@
   $('btnResetLayout').onclick = done(() => { App.resetLayout(); toast(L('版式已重置为默认（Ctrl+Z 可撤销）', 'Layout reset to defaults (Ctrl+Z to undo)')); });
   function updateDpiLine() {
     const eff = Math.round(App.effectiveDpi()), safe = App.maxSafeWidthMm(300), w = App.gelWidthMm();
-    $('dpiLine').innerHTML = eff >= 300
-      ? `${L('胶图有效分辨率', 'Effective gel resolution')} <span class="ok">${eff} dpi</span>`
-      : `${L('胶图有效分辨率', 'Effective gel resolution')} <span class="bad">${eff} dpi</span>` +
-        L(`（&lt;300）：凝胶宽不超过 <b>${safe} mm</b> 才能保证 300 dpi`, ` (&lt;300): keep the gel at most <b>${safe} mm</b> wide for 300 dpi`) +
-        (w > safe ? ` <button class="btn sm" id="btnSafeW">${L(`改为 ${safe} mm`, `Use ${safe} mm`)}</button>` : '');
-    const b = $('btnSafeW'); if (b) b.onclick = done(() => { S().style.autoWidth = false; S().style.gelWidthMm = Math.max(10, safe); });
+    const host = $('dpiLine');
+    if (eff >= 300) {
+      host.className = 'dpiline is-ok';
+      host.innerHTML = `<div class="dpi-head"><span class="dpi-title">${L('原图有效清晰度', 'Effective gel resolution')}</span><span class="dpi-badge ok">${eff} dpi · ≥ 300</span></div>`;
+      return;
+    }
+    host.className = 'dpiline is-low';
+    const desc = safe < 10
+      ? L(
+        `原图横向像素过少（最窄 10 mm 下仍不足 300 dpi），导图片会被拉伸放大；建议直接导 <b>PPTX</b> 或 <b>SVG</b>（文字矢量、原图不拉伸）。`,
+        `Too few horizontal pixels (below 300 dpi even at the 10 mm minimum); export <b>PPTX</b> or <b>SVG</b> for crisp vector text without upscaling.`)
+      : safe < 22
+        ? L(
+          `当前 ${w} mm 下原图像素被拉伸（仅 ${eff} dpi）；不拉伸宽度仅 <b>${safe} mm</b>（偏窄），做 PPT 或记录推荐直接导 <b>PPTX</b> / <b>SVG</b>。`,
+          `Source pixels are stretched at ${w} mm (${eff} dpi); non-upscaled width is only <b>${safe} mm</b> (narrow) — <b>PPTX</b> / <b>SVG</b> is recommended for slides and notes.`)
+        : L(
+          `当前 ${w} mm 宽度下原图像素被拉伸放大，导图片会显糊。投稿请缩窄至 <b>${safe} mm</b>；做 PPT 或实验记录可直接导 <b>PPTX</b> / <b>SVG</b>（文字矢量、原图不拉伸）。`,
+          `Source pixels are stretched at ${w} mm, making raster exports look soft. Shrink to <b>${safe} mm</b> for crisp 300 dpi print, or export <b>PPTX</b> / <b>SVG</b> for slides and notes.`);
+    const fixBtn = safe >= 10 && w > safe
+      ? `<div class="dpi-actions"><button type="button" class="btn sm dpi-fix-btn" id="btnSafeW">${L(`改为 ${safe} mm`, `Use ${safe} mm`)}</button></div>`
+      : '';
+    host.innerHTML = `<div class="dpi-head"><span class="dpi-title">${L('原图有效清晰度', 'Effective gel resolution')}</span><span class="dpi-badge bad">${eff} dpi · &lt; 300</span></div><p class="dpi-desc">${desc}</p>${fixBtn}`;
+    const b = $('btnSafeW');
+    if (b) b.onclick = done(() => { S().style.autoWidth = false; S().style.gelWidthMm = Math.max(10, safe); });
   }
   $('fitFull').onclick = () => G.Editor.fitFull();
   $('fitCrop').onclick = () => G.Editor.fitCrop();
@@ -1321,14 +1408,17 @@
     lastFig = f;
     $('preview').innerHTML = f.svg;
     $('preview').querySelector('svg')?.insertAdjacentHTML('afterbegin', GLOW_DEFS);
+    showWarnings(f.warnings);
     const svg = $('preview').querySelector('svg'), box = $('previewBox').getBoundingClientRect();
-    const pad = 2 * (parseFloat(getComputedStyle($('preview')).paddingLeft) || 24);
-    const k = Math.max(0.5, Math.min((box.width - pad) / f.w, (box.height - pad) / f.h, 4)) * figZoom;
+    const basePad = parseFloat(getComputedStyle($('preview')).paddingLeft) || 24, pad = 2 * basePad;
+    const warnEl = $('warnings'), warnRect = warnEl.children.length ? warnEl.getBoundingClientRect() : null;
+    const warnH = warnRect && warnRect.height > 0 ? Math.min(Math.max(0, box.height * 0.34), warnRect.height + 12) : 0;
+    $('preview').style.paddingBottom = (basePad + warnH) + 'px';
+    const k = Math.max(0.5, Math.min((box.width - pad) / f.w, (box.height - pad - warnH) / f.h, 4)) * figZoom;
     svg.removeAttribute('width'); svg.removeAttribute('height');
     svg.style.width = (f.w * k) + 'px'; svg.style.height = (f.h * k) + 'px';
     $('figSize').textContent = `${(f.w / G.Render.MM).toFixed(1)} × ${(f.h / G.Render.MM).toFixed(1)} mm`;
     angleControls();
-    showWarnings(f.warnings);
     // legend suggestions are English: they go into the manuscript
     const hints = G.Export.legendHints(st);
     $('legendHints').innerHTML = hints.length ? `<b>${L('图注可参考', 'Legend notes')}</b>` + hints.map(esc).join('<br>') : '';

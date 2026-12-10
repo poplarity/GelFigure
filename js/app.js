@@ -1576,10 +1576,14 @@
     if (bc > 0.001) out.warnings.push(L(
       `对比度设置把裁切区 ${pctBc}% 的像素压到了纯${toWhite ? '白' : '黑'}（色阶削顶），条带核心可能被压平；把${S.bright ? '亮部' : '暗部'}滑块往回拉，或点"重置对比度"`,
       `The contrast setting clips ${pctBc}% of the pixels in the crop to pure ${toWhite ? 'white' : 'black'}, which can flatten band cores; pull the ${S.bright ? 'white' : 'black'} point back or click "Reset contrast"`));
-    const eff = App.effectiveDpi();
-    if (eff < 300) out.warnings.push(L(
-      `胶图有效分辨率只有 ${Math.round(eff)} dpi（低于 300），导出时会被放大；不放大的最大凝胶宽度为 ${App.maxSafeWidthMm(300)} mm`,
-      `The gel is only ${Math.round(eff)} dpi at this size (below 300) and will be upscaled; the largest gel width without upscaling is ${App.maxSafeWidthMm(300)} mm`));
+    const eff = App.effectiveDpi(), safe = App.maxSafeWidthMm(300);
+    if (eff < 300) out.warnings.push(safe >= 10
+      ? L(
+        `原图按当前宽度排版仅 ${Math.round(eff)} dpi（像素被拉伸放大，导图片会显糊）；投稿可在「版式」改为 ${safe} mm，放 PPT 或实验记录可直接导 PPTX / SVG`,
+        `The gel is ${Math.round(eff)} dpi at this width (pixels are stretched, making raster exports soft); set gel width to ${safe} mm in Layout for 300 dpi print, or export PPTX / SVG for slides and notes`)
+      : L(
+        `原图横向像素较少（当前宽度下仅 ${Math.round(eff)} dpi，被拉伸放大）；建议直接导出可编辑 PPTX 或 SVG（文字矢量清晰、原图不拉伸）`,
+        `The source gel has limited horizontal pixels (${Math.round(eff)} dpi at this width); export an editable PPTX or SVG for crisp vector text without upscaling`));
     if (S.markers.some(m => S.lanes[m.lane] && S.lanes[m.lane].hidden)) out.warnings.push(L('有 Marker 泳道已被剪除，其标注不会显示', 'A marker lane has been removed; its size labels are not shown'));
     S.arrows.forEach(a => {
       if (!a.size || a.sizeText) return;
@@ -1594,11 +1598,30 @@
    * level 'block' items are asked about before exporting; 'warn' items are listed. */
   App.preflight = function () {
     const S = App.S, st = S.style, out = [];
-    const add = (level, text, fix) => out.push({ level, text, fix });
-    const eff = App.effectiveDpi();
-    const safe = App.maxSafeWidthMm(300);
-    if (eff < 300) add('block', L(`胶图有效分辨率 ${Math.round(eff)} dpi（< 300）。选的 ${st.dpi} dpi 只会放大像素。`, `The gel is ${Math.round(eff)} dpi at this size (< 300). Exporting at ${st.dpi} dpi only enlarges the pixels.`),
-      { label: L(`把凝胶宽度改为 ${safe} mm`, `Set gel width to ${safe} mm`), run: () => { st.autoWidth = false; st.gelWidthMm = safe; } });
+    const add = (level, text, fix, extra) => out.push(Object.assign({ level, text, fix }, extra || {}));
+    const eff = App.effectiveDpi(), effRound = Math.round(eff);
+    const safe = App.maxSafeWidthMm(300), curW = App.gelWidthMm();
+    if (eff < 300) {
+      const fixWidth = safe >= 10 && curW > safe
+        ? {
+          label: L(`改为 ${safe} mm（保持 300 dpi）`, `Use ${safe} mm (300 dpi)`),
+          doneLabel: () => L(`已将凝胶宽度设为 ${safe} mm（有效清晰度 ≥ 300 dpi）`, `Gel width set to ${safe} mm (effective resolution ≥ 300 dpi)`),
+          run: () => { st.autoWidth = false; st.gelWidthMm = safe; }
+        }
+        : null;
+      const dpiMsg = safe < 10
+        ? L(
+          `原图横向像素过少（当前 ${curW} mm 宽度下仅 ${effRound} dpi，缩到最窄 10 mm 仍不足 300 dpi）。建议直接改导可编辑 PPTX 或 SVG（文字全矢量清晰、原图不拉伸变糊），或更换更高分辨率原图。`,
+          `The source gel has too few horizontal pixels (${effRound} dpi at ${curW} mm; still below 300 dpi even at the 10 mm minimum width). Export an editable PPTX or SVG instead (crisp vector text, no upscaling), or use a higher-resolution source image.`)
+        : safe < 22
+          ? L(
+            `原图像素偏少，在当前 ${curW} mm 宽度下被拉伸放大至 ${effRound} dpi（低于 300 dpi，并非 ${st.dpi} dpi 导出把图弄糊）。不拉伸宽度仅 ${safe} mm（偏窄）；用于汇报或实验记录建议直接改导可编辑 PPTX / SVG（文字矢量、原图不拉伸）。`,
+            `Source pixels are limited and stretched to ${effRound} dpi at ${curW} mm (below 300 dpi — exporting at ${st.dpi} dpi cannot add missing detail). The non-upscaled width is only ${safe} mm (quite narrow); for slides or lab notes, export an editable PPTX / SVG instead (vector text, no upscaling).`)
+          : L(
+            `原图像素在当前 ${curW} mm 胶宽下被拉伸放大，有效清晰度仅 ${effRound} dpi（低于期刊 300 dpi 要求，并非 ${st.dpi} dpi 导出把图弄糊）。投稿要清晰请缩窄至 ${safe} mm；做 PPT 或实验记录可直接改导可编辑 PPTX / SVG（文字全矢量、原图不拉伸）。`,
+            `At the current ${curW} mm gel width, source pixels are stretched to ${effRound} dpi (below the 300 dpi journal standard — exporting at ${st.dpi} dpi cannot add missing detail). Shrink the gel to ${safe} mm for crisp print, or export an editable PPTX / SVG for slides and lab notes (vector text, no upscaling).`);
+      add('block', dpiMsg, fixWidth, { code: 'lowDpi', altPptx: true });
+    }
     const k = App.clipStats(), bc = App.bandClipFrac();
     const sp = (k.sensorFrac * 100).toFixed(2), bp = (bc * 100).toFixed(2);
     if (!App.isColour() && k.sensorFrac > 0.0005) add('warn', L(`相机过曝：裁切区 ${sp}% 像素饱和。建议换一张较短曝光。`, `Camera saturation: ${sp}% of the pixels in the crop are saturated. Consider a shorter exposure.`));
