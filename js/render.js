@@ -686,7 +686,7 @@
     // ---- enlarged region insets (right / bottom / left, plus optional manual pt offset) ----
     if (pendingInsets.length) {
       const bottomBaseY = Math.max(H, box.y1);
-      let insetRightY = 0, insetLeftY = 0;
+      let prevRightBottom = null, prevLeftBottom = null;
       const bottomRows = [];
       pendingInsets.forEach(({ b, idx, x0, y0, bw, bh, z, sw, dash, label, bp, labelW }) => {
         // enlarged copy of the boxed region from the same raster (no resampling in the file: the viewer
@@ -696,6 +696,7 @@
         if (ih > maxH) { iw *= maxH / ih; ih = maxH; }
         const pos = insetPos(b.insetPos);
         const unitW = Math.max(iw, labelW);
+        const labelH = label ? bp * 1.3 : 0;
         let baseX, baseY;
         if (pos === 'bottom') {
           const gapX = pt * 1.6, gapY = pt * 1.2, spanW = Math.max(W, unitW);
@@ -713,23 +714,27 @@
           }
           let rowTop = bottomBaseY + gapY;
           for (let r = 0; r < rowIdx; r++) rowTop += bottomRows[r].maxTotalH + gapY;
-          const labelPad = label ? bp * 1.2 : 0;
-          baseX = chosenX; baseY = rowTop + labelPad;
+          baseX = chosenX; baseY = rowTop + labelH;
           bottomRows[rowIdx].items.push({ x: chosenX, w: unitW });
-          bottomRows[rowIdx].maxTotalH = Math.max(bottomRows[rowIdx].maxTotalH, labelPad + ih);
+          bottomRows[rowIdx].maxTotalH = Math.max(bottomRows[rowIdx].maxTotalH, labelH + ih);
         } else if (pos === 'left') {
-          const iy0 = Math.max(insetLeftY, Math.min(y0, Math.max(0, H - ih)));
+          const stackGap = Math.max(pt * 1.2, label ? bp * 0.35 : 0);
+          const minY = prevLeftBottom == null ? 0 : prevLeftBottom + labelH + stackGap;
+          const iy0 = Math.max(minY, Math.min(y0, Math.max(0, H - ih)));
           const topY = iy0 - (label ? bp * 1.4 : 0);
           let clear = 0;
           occ.left.concat(condLeftOcc).filter(o => !(iy0 + ih < o.y0 - pt || topY > o.y1 + pt)).forEach(o => { clear = Math.max(clear, o.ext); });
           baseX = -clear - pt * 1.2 - unitW; baseY = iy0;
-          insetLeftY = iy0 + ih + pt * 1.6;
+          prevLeftBottom = iy0 + ih;
         } else {
-          const iy0 = Math.max(insetRightY, Math.min(y0, Math.max(0, H - ih)));
+          const stackGap = Math.max(pt * 1.2, label ? bp * 0.35 : 0);
+          const minY = prevRightBottom == null ? 0 : prevRightBottom + labelH + stackGap;
+          const iy0 = Math.max(minY, Math.min(y0, Math.max(0, H - ih)));
+          const topY = iy0 - (label ? bp * 1.4 : 0);
           let clear = 0;
-          occ.right.filter(o => !(iy0 + ih < o.y0 - pt || iy0 - pt * 1.4 > o.y1 + pt)).forEach(o => { clear = Math.max(clear, o.ext); });
+          occ.right.filter(o => !(iy0 + ih < o.y0 - pt || topY > o.y1 + pt)).forEach(o => { clear = Math.max(clear, o.ext); });
           baseX = W + clear + pt * 1.2; baseY = iy0;
-          insetRightY = iy0 + ih + pt * 1.6;
+          prevRightBottom = iy0 + ih;
         }
         const dx = Number.isFinite(+b.insetDx) ? +b.insetDx : 0;
         const dy = Number.isFinite(+b.insetDy) ? +b.insetDy : 0;

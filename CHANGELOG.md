@@ -5,12 +5,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
-- Flexible zoom-inset placement for region boxes (`×2 / ×3 / ×4`): dock enlarged insets on the **right** (default, compatible with existing projects), **below** or on the **left** of the figure with automatic clearance of markers, arrows, brackets, condition names and side labels, drag enlarged insets directly on the figure preview to fine-tune their offset (`insetDx`, `insetDy` in `pt`, one undo step per drag) with a **Reset position** button, and preserve exact positions across `.gelfig` projects, SVG, PNG, TIFF (maintaining direct canvas raster compositing with zero `<image>` tags in rasterised SVG blobs) and editable PowerPoint (`.pptx`).
-- **Export editable PPTX** one-click shortcut inside the pre-flight check dialog (`#preflightDlg`) whenever effective gel resolution is below 300 dpi, alongside the existing one-click safe-width button.
+- Flexible zoom-inset placement for region boxes (`×2 / ×3 / ×4`): dock enlarged insets on the **right** (default, compatible with existing projects), **below** or on the **left** of the figure with automatic clearance of markers, arrows, brackets, condition names, side labels and custom-size (`pt`) stacked inset headings, drag enlarged insets directly on the figure preview to fine-tune their offset (`insetDx`, `insetDy` in `pt`, one undo step per drag) with a **Reset position** button, and preserve exact positions and Z-order across `.gelfig` projects, SVG, PNG, TIFF (via document-ordered raster/pure-vector layered compositing with zero `<image>` tags in rasterised SVG blobs) and editable PowerPoint (`.pptx`).
+- **Export editable PPTX** one-click shortcut inside the pre-flight check dialog (`#preflightDlg`) for raster exports (`PNG` / `TIFF`) whenever effective gel resolution is below 300 dpi, alongside the existing one-click safe-width button.
 
 ### Changed
-- Rewrote bilingual effective-DPI hints in the Layout panel (`#dpiLine`), figure warnings, pre-flight check dialog and post-export notices in plain researcher language explaining why stretched source pixels look soft at wide physical widths and when to shrink gel width vs export vector-text PPTX / SVG (including ultra-narrow crops where 300 dpi would fall below the 10 mm minimum width).
-- Refined visual hierarchy and responsive layout of the region-box popover, Layout effective-DPI card, pre-flight check dialog and preview bottom-warning clearance across wide desktop, 1280 px narrow desktop and phone viewports.
+- Rewrote bilingual effective-DPI hints in the Layout panel (`#dpiLine`), figure warnings, format-aware `App.preflight(targetKind)` (`png` / `tiff` / `svg` / `pptx`) and post-export notices in plain researcher language explaining why stretched source pixels look soft at wide physical widths and when to shrink gel width vs export vector-text PPTX / SVG (avoiding duplicate PPTX shortcuts or raster-only wording when already exporting PPTX or SVG).
+- Refined visual hierarchy and responsive layout of the region-box popover, Layout effective-DPI card, pre-flight check dialog and preview clearance (desktop bottom-warning clearance and phone `#modeBanner` top clearance) across wide desktop, 1280 px narrow desktop and phone viewports.
 
 ## [0.6.18] - 2026-12-08
 

@@ -235,7 +235,7 @@
   let pfSession = null;
   function renderPreflightSession() {
     if (!pfSession || !S()) return;
-    const items = App.preflight();
+    const items = App.preflight(pfSession.targetKind);
     const lab = { block: L('需处理', 'Fix'), warn: L('注意', 'Warning'), info: L('提示', 'Note') };
     const seriousLeft = items.filter(i => i.level === 'block' || i.level === 'warn').length;
     $('pfLead').textContent = seriousLeft
@@ -245,7 +245,7 @@
     const itemsHtml = items.map((it, k) => {
       const actions = [];
       if (it.fix) actions.push(`<button type="button" class="btn sm pf-fix-btn" data-fix="${k}">${esc(it.fix.label)}</button>`);
-      if (it.altPptx) actions.push(`<button type="button" class="btn sm pf-pptx-btn" data-pf-pptx="${k}">${L('改导可编辑 PPTX', 'Export editable PPTX')}</button>`);
+      if (it.altPptx && pfSession.targetKind !== 'pptx') actions.push(`<button type="button" class="btn sm pf-pptx-btn" data-pf-pptx="${k}">${L('改导可编辑 PPTX', 'Export editable PPTX')}</button>`);
       return `<div class="pf-item is-${it.level}"><span class="lv ${it.level}">${lab[it.level]}</span><div class="pf-content"><span class="tx">${esc(it.text)}</span>${actions.length ? `<div class="pf-item-actions">${actions.join('')}</div>` : ''}</div></div>`;
     }).join('');
     const box = $('pfList');
@@ -271,10 +271,11 @@
     });
   }
   // resolves true = go ahead, false = user went back to fix (or switched to PPTX)
-  function preflight(targetKind = 'raster') {
+  function preflight(targetKind = 'png') {
+    const kind = targetKind === 'tiff' || targetKind === 'svg' || targetKind === 'pptx' ? targetKind : 'png';
     return new Promise(resolve => {
       if (App.prefs().preflight === false) return resolve(true);
-      const items = App.preflight(), serious = items.filter(i => i.level === 'block' || i.level === 'warn');
+      const items = App.preflight(kind), serious = items.filter(i => i.level === 'block' || i.level === 'warn');
       if (!serious.length) return resolve(true);
       if (pfSession) pfSession.close(false);
       const close = ok => {
@@ -284,7 +285,7 @@
         if ($('pfOff').checked) { App.setPref('preflight', false); $('preflightOn').checked = false; }
         resolve(ok);
       };
-      pfSession = { targetKind, fixed: [], close };
+      pfSession = { targetKind: kind, fixed: [], close };
       $('pfOff').checked = false;
       renderPreflightSession();
       $('preflightDlg').classList.remove('hidden');
@@ -1411,10 +1412,16 @@
     showWarnings(f.warnings);
     const svg = $('preview').querySelector('svg'), box = $('previewBox').getBoundingClientRect();
     const basePad = parseFloat(getComputedStyle($('preview')).paddingLeft) || 24, pad = 2 * basePad;
-    const warnEl = $('warnings'), warnRect = warnEl.children.length ? warnEl.getBoundingClientRect() : null;
+    const ph = isPhone();
+    const bannerEl = $('modeBanner'), bannerRect = ph && bannerEl && !bannerEl.classList.contains('hidden') ? bannerEl.getBoundingClientRect() : null;
+    const topH = bannerRect && bannerRect.height > 0 && box.height > 0
+      ? Math.min(Math.max(0, box.height * 0.34), Math.max(0, bannerRect.bottom + 8 - box.top - basePad))
+      : 0;
+    const warnEl = $('warnings'), warnRect = !ph && warnEl.children.length ? warnEl.getBoundingClientRect() : null;
     const warnH = warnRect && warnRect.height > 0 ? Math.min(Math.max(0, box.height * 0.34), warnRect.height + 12) : 0;
-    $('preview').style.paddingBottom = (basePad + warnH) + 'px';
-    const k = Math.max(0.5, Math.min((box.width - pad) / f.w, (box.height - pad - warnH) / f.h, 4)) * figZoom;
+    $('preview').style.paddingTop = topH ? (basePad + topH) + 'px' : '';
+    $('preview').style.paddingBottom = warnH ? (basePad + warnH) + 'px' : '';
+    const k = Math.max(0.5, Math.min((box.width - pad) / f.w, (box.height - pad - topH - warnH) / f.h, 4)) * figZoom;
     svg.removeAttribute('width'); svg.removeAttribute('height');
     svg.style.width = (f.w * k) + 'px'; svg.style.height = (f.h * k) + 'px';
     $('figSize').textContent = `${(f.w / G.Render.MM).toFixed(1)} × ${(f.h / G.Render.MM).toFixed(1)} mm`;

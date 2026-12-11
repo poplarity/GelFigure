@@ -78,7 +78,30 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
         S.boxes[0].insetPos = 'left'; S.boxes[1].insetPos = 'left'; App.commit();
         const twoLeft = inspect();
 
-        return { baseW: +baseW.toFixed(2), right, bottom, left, twoBottom, twoLeft };
+        // QA-03: same-side stacked insets where the 2nd inset uses a custom large label size (14 pt)
+        const measureLargeLabelStack = (side) => {
+          S.boxes = [
+            { x: S.lanes[fl[2]].x - 16, y: c.y + 8, w: 86, h: 42, text: 'TopROI', zoom: 2, insetPos: side },
+            { x: S.lanes[fl[3]].x - 16, y: c.y + 18, w: 86, h: 42, text: 'BigLabel2', pt: 14, zoom: 2, insetPos: side }
+          ];
+          App.commit();
+          UI.updatePreview();
+          const snap = inspect();
+          const box0Bottom = snap.insets[0].y + snap.insets[0].h;
+          const box1LabelTop = snap.insets[1].y - 14 * 1.3;
+          const prevGroups = [...document.querySelectorAll('#preview g[data-edit="box"][data-inset="1"]')];
+          const r0 = prevGroups[0].querySelector('rect:not([data-inset-hit])').getBoundingClientRect();
+          const t1 = prevGroups[1].querySelector('text').getBoundingClientRect();
+          return {
+            gapPt: +(box1LabelTop - box0Bottom).toFixed(2),
+            domGapPx: +(t1.top - r0.bottom).toFixed(2),
+            snap
+          };
+        };
+        const largeLeft = measureLargeLabelStack('left');
+        const largeRight = measureLargeLabelStack('right');
+
+        return { baseW: +baseW.toFixed(2), right, bottom, left, twoBottom, twoLeft, largeLeft, largeRight };
       });
 
       assert(!r.right.hasEditorAttr && !r.bottom.hasEditorAttr && !r.left.hasEditorAttr, 'no editor attributes in exported SVG');
@@ -88,7 +111,7 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
       assert(r.bottom.insets[0].y > r.bottom.gelH + 10, 'bottom inset clears gel bottom and below-gel side text');
       assert(r.left.insets[0].x + r.left.insets[0].w < -10, 'left inset clears left marker labels and left side text');
 
-      for (const [tag, snap] of [['right', r.right], ['bottom', r.bottom], ['left', r.left], ['twoBottom', r.twoBottom], ['twoLeft', r.twoLeft]]) {
+      for (const [tag, snap] of [['right', r.right], ['bottom', r.bottom], ['left', r.left], ['twoBottom', r.twoBottom], ['twoLeft', r.twoLeft], ['largeLeft', r.largeLeft.snap], ['largeRight', r.largeRight.snap]]) {
         for (const ins of snap.insets) {
           assert(ins.x >= snap.vb.x && ins.y >= snap.vb.y, `${tag}: inset top-left inside viewBox`);
           assert(ins.x + ins.w <= snap.vb.x + snap.vb.w && ins.y + ins.h <= snap.vb.y + snap.vb.h, `${tag}: inset bottom-right inside viewBox`);
@@ -101,6 +124,9 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
       const [l0, l1] = r.twoLeft.insets;
       const overlapLeft = !(l0.x + l0.w <= l1.x || l1.x + l1.w <= l0.x || l0.y + l0.h <= l1.y || l1.y + l1.h <= l0.y);
       assert(!overlapLeft, 'two left insets must not overlap: ' + JSON.stringify(r.twoLeft.insets));
+
+      assert(r.largeLeft.gapPt >= 6 && r.largeLeft.domGapPx > 2, 'left stacked 14 pt inset label must never overlap upper inset: ' + JSON.stringify(r.largeLeft));
+      assert(r.largeRight.gapPt >= 6 && r.largeRight.domGapPx > 2, 'right stacked 14 pt inset label must never overlap upper inset: ' + JSON.stringify(r.largeRight));
 
       assert.match(r.right.legend, /on the right\./);
       assert.match(r.bottom.legend, /below\./);
@@ -293,7 +319,7 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
         }
       });
 
-      assert.equal(res.rasterBlobsCount, 2, 'PNG + TIFF each rasterise one pure-vector overlay SVG');
+      assert.equal(res.rasterBlobsCount, 6, 'PNG + TIFF each rasterise 3 document-ordered pure-vector layers');
       assert.equal(res.anyImageTagInRasterSvg, false, 'PNG/TIFF SVG Blob must never contain <image>');
       assert.equal(res.insets.length, 2);
       assert(res.insets[0].x < 0, 'left+offset inset has negative SVG x');
@@ -327,6 +353,46 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
         assert(pic.crop.every(v => Number.isFinite(v) && v >= 0 && v < 100000), 'valid a:srcRect percentages');
       });
       assert(pptxParsed.texts.includes('LeftDrag') && pptxParsed.texts.includes('BottomBox'));
+
+      // QA-04: inset manually dragged over a red arrow label must occlude underlying red text in PNG/TIFF
+      const zOrder = await p.evaluate(async () => {
+        const S = App.S, c = S.crop, fl = App.figureLanes();
+        S.arrows = [{ y: c.y + c.h * 0.44, text: 'UnderInsetRedLabel', color: 'red', size: false, side: 'right' }];
+        S.boxes = [{
+          x: S.lanes[fl[2]].x - 16, y: c.y + c.h * 0.25, w: 110, h: c.h * 0.36,
+          text: 'TopLayerInset', color: 'black', dash: false, zoom: 2, insetPos: 'right', insetDx: -60, insetDy: 0
+        }];
+        App.commit();
+        const OrigBlob = window.Blob, blobs = [];
+        window.Blob = function (parts, opts) {
+          if (opts && /svg\+xml/.test(opts.type)) blobs.push(String(parts[0]));
+          return new OrigBlob(parts, opts);
+        };
+        window.Blob.prototype = OrigBlob.prototype;
+        try {
+          const fig = App.buildFigure(false);
+          const doc = new DOMParser().parseFromString(fig.svg, 'image/svg+xml');
+          const insEl = doc.documentElement.querySelector('svg[viewBox]');
+          const ins = { x: +insEl.getAttribute('x'), y: +insEl.getAttribute('y'), w: +insEl.getAttribute('width'), h: +insEl.getAttribute('height') };
+          const cv = await Export.svgToCanvas(fig.svg, fig.w, fig.h, 300);
+          const sx = cv.width / fig.w, sy = cv.height / fig.h;
+          const x = Math.max(0, Math.round((ins.x - fig.vx) * sx) + 6);
+          const y = Math.max(0, Math.round((ins.y - fig.vy) * sy) + 6);
+          const w = Math.max(2, Math.round(ins.w * sx) - 12);
+          const h = Math.max(2, Math.round(ins.h * sy) - 12);
+          const d = cv.getContext('2d').getImageData(x, y, w, h).data;
+          let redInside = 0;
+          for (let i = 0; i < w * h; i++) {
+            const R = d[i * 4], G = d[i * 4 + 1], B = d[i * 4 + 2];
+            if (R > 170 && R - G > 70 && R - B > 70) redInside++;
+          }
+          return { redInside, anyImageTag: blobs.some(s => /<image\b/i.test(s)), layerCount: blobs.length };
+        } finally {
+          window.Blob = OrigBlob;
+        }
+      });
+      assert.equal(zOrder.anyImageTag, false, 'layered vector blobs must still contain zero <image> tags');
+      assert.equal(zOrder.redInside, 0, 'dragged inset raster must cover underlying red arrow text in PNG/TIFF: ' + JSON.stringify(zOrder));
     });
 
     await check('effective DPI copy, no 128 dpi option, preflight "Export editable PPTX" shortcut, narrow-gel guidance & bilingual switch', async () => {
@@ -398,7 +464,56 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
       assert(dl.suggestedFilename().endsWith('_figure.pptx'), 'expected .pptx download, got ' + dl.suggestedFilename());
       assert(await p.locator('#preflightDlg').evaluate(el => el.classList.contains('hidden')), 'preflight dialog closes after PPTX shortcut');
 
-      // Open preflight again and test one-click width fix inside preflight
+      // QA-02: Clicking Export -> PowerPoint (#btnPPTX) under low DPI must NOT render duplicate PPTX button
+      // and must show honest vector/non-upscaled PPTX guidance with clean zh <-> en live switching
+      await p.evaluate(() => I18N.set('zh'));
+      await p.locator('#btnExportMenu').click();
+      await p.locator('#btnPPTX').click();
+      await p.waitForSelector('#preflightDlg:not(.hidden)');
+      assert.equal(await p.locator('#pfList [data-pf-pptx]').count(), 0, 'btnPPTX preflight must never render duplicate PPTX shortcut button');
+      assert.equal(await p.locator('#pfList [data-fix]').count(), 1, 'btnPPTX preflight keeps optional 300 dpi print-width shortcut');
+      const pptxPfZh = await p.locator('#preflightDlg').textContent();
+      assert.match(pptxPfZh, /PPTX 中文字与线条全矢量清晰/);
+      assert.match(pptxPfZh, /不插值放大/);
+      assert.match(pptxPfZh, /改为 42 mm/);
+      assert.doesNotMatch(pptxPfZh, /改导可编辑 PPTX|并非 300 dpi 导出把图弄糊|Pre-flight check|Export anyway/);
+
+      await p.evaluate(() => I18N.set('en'));
+      assert.equal(await p.locator('#pfList [data-pf-pptx]').count(), 0, 'btnPPTX preflight after language switch keeps zero duplicate PPTX button');
+      const pptxPfEn = await p.locator('#preflightDlg').textContent();
+      assert.match(pptxPfEn, /PPTX keeps all text and lines as crisp vectors/);
+      assert.match(pptxPfEn, /without upscaling/);
+      assert.match(pptxPfEn, /Use 42 mm/);
+      assert.doesNotMatch(pptxPfEn, /Export editable PPTX|cannot add missing detail|导出前检查|仍然导出|矢量/);
+
+      const pptxDirectDl = p.waitForEvent('download');
+      await p.locator('#pfGo').click();
+      assert((await pptxDirectDl).suggestedFilename().endsWith('_figure.pptx'));
+
+      // QA-02: Clicking Export -> SVG (#btnSVG) under low DPI uses honest vector SVG copy without bitmap phrasing
+      await p.evaluate(() => I18N.set('zh'));
+      await p.locator('#btnExportMenu').click();
+      await p.locator('#btnSVG').click();
+      await p.waitForSelector('#preflightDlg:not(.hidden)');
+      assert.equal(await p.locator('#pfList [data-pf-pptx]').count(), 0);
+      const svgPfZh = await p.locator('#preflightDlg').textContent();
+      assert.match(svgPfZh, /SVG 中文字与线条全矢量清晰/);
+      assert.doesNotMatch(svgPfZh, /并非 300 dpi 导出把图弄糊|改导可编辑 PPTX/);
+      await p.evaluate(() => I18N.set('en'));
+      const svgPfEn = await p.locator('#preflightDlg').textContent();
+      assert.match(svgPfEn, /SVG keeps all text and lines as crisp vectors/);
+      assert.doesNotMatch(svgPfEn, /cannot add missing detail|Export editable PPTX|矢量/);
+      await p.locator('#pfBack').click();
+
+      // Default App.preflight() without arguments stays backward-compatible ('png' block + altPptx)
+      const defaultCompat = await p.evaluate(() => {
+        const d = App.preflight().find(i => i.code === 'lowDpi');
+        const t = App.preflight('tiff').find(i => i.code === 'lowDpi');
+        return { dLevel: d?.level, dAlt: d?.altPptx, tLevel: t?.level, tAlt: t?.altPptx };
+      });
+      assert.deepEqual(defaultCompat, { dLevel: 'block', dAlt: true, tLevel: 'block', tAlt: true });
+
+      // Open preflight again via PNG and test one-click width fix inside preflight
       await p.locator('#btnPNG').click();
       await p.waitForSelector('#preflightDlg:not(.hidden)');
       await p.locator('#pfList [data-fix]').first().click();
@@ -462,8 +577,8 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
       assert(narrowBounds.exportRightEdge, 'export button stays anchored at right edge on 1280px desktop');
       await p.evaluate(() => FigEdit.closePop());
 
-      // Phone layout 390x844
-      const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      // Phone layout 390x664 (iPhone 13 browser viewport height — regression guard for QA-01)
+      const mctx = await browser.newContext({ viewport: { width: 390, height: 664 }, hasTouch: true, ...(engine === 'firefox' ? {} : { isMobile: true }) });
       try {
         const mp = await mctx.newPage();
         await mp.goto(`${base}/index.html?demo=1&lang=zh`);
@@ -471,7 +586,7 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
         await mp.evaluate(() => {
           App.setPref('preflight', true);
           const S = App.S, c = S.crop, fl = App.figureLanes();
-          S.style.autoWidth = false; S.style.gelWidthMm = 140;
+          S.style.autoWidth = false; S.style.gelWidthMm = 140; // triggers bottom #warnings banner
           S.boxes = [{ x: S.lanes[fl[1]].x - 10, y: c.y + c.h * 0.3, w: 90, h: 55, text: '手机放大框', zoom: 2, insetPos: 'bottom' }];
           App.commit();
           FigEdit.annoPopover('box', 0, document.querySelector('#preview g[data-edit="box"][data-inset="1"]'));
@@ -482,6 +597,28 @@ export async function insetDpiUxChecks(browser, base, root, engine) {
         });
         assert(phonePop.left >= 0 && phonePop.right <= phonePop.vw + 1 && phonePop.bottom <= phonePop.vh, 'phone box popover fits viewport: ' + JSON.stringify(phonePop));
         await mp.evaluate(() => FigEdit.closePop());
+
+        // QA-01: On 390x664 phone with bottom #warnings + active #modeBanner (Add group line),
+        // top lane names must sit clear of #modeBanner and remain directly tappable
+        await mp.locator('#mNav button[data-view="panel"]').tap();
+        await mp.locator('#btnAddGroup').tap();
+        await mp.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const bannerClear = await mp.evaluate(() => {
+          const banner = document.getElementById('modeBanner').getBoundingClientRect();
+          const lane = document.querySelectorAll('#preview g[data-edit="lane"]')[1].getBoundingClientRect();
+          const hit = document.elementFromPoint(lane.left + lane.width / 2, lane.top + lane.height / 2);
+          return {
+            bannerBottom: banner.bottom,
+            laneTop: lane.top,
+            hitInLane: !!hit?.closest('g[data-edit="lane"]'),
+            hitId: hit?.id || hit?.tagName
+          };
+        });
+        assert(bannerClear.laneTop >= bannerClear.bannerBottom && bannerClear.hitInLane, '390x664 phone lane names must stay clear of #modeBanner: ' + JSON.stringify(bannerClear));
+        await mp.locator('#preview g[data-edit="lane"]').nth(1).tap();
+        await mp.locator('#preview g[data-edit="lane"]').nth(3).tap();
+        assert.equal(await mp.evaluate(() => App.S.groups.length), 1);
+        await mp.keyboard.press('Escape');
 
         await mp.locator('#mExport').tap();
         await mp.locator('#exportSheet [data-x="png"]').tap();

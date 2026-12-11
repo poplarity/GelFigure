@@ -24,7 +24,7 @@
     if (!phone()) return;
     VIEWS.forEach(k => body.classList.toggle('view-' + k, k === v));
     $('mNav').querySelectorAll('button[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-    if (S()) requestAnimationFrame(() => { if (v === 'raw') G.Editor.resize(); else if (v === 'fig') UI.updatePreview(); placeBannerTop(); });
+    if (S()) requestAnimationFrame(() => { placeBannerTop(); if (v === 'raw') G.Editor.resize(); else if (v === 'fig') UI.updatePreview(); });
     selSync();
   }
   // the tool instructions live in the figure pane on a computer; on a phone they must show on every tab
@@ -250,9 +250,15 @@
     banner.style.top = r && r.height ? Math.round(r.bottom + 6) + 'px' : '';
     G.MarkerUI?.layout();
   }
+  let lastBannerHidden = banner.classList.contains('hidden');
   new MutationObserver(() => {
-    $('btnAddLaneM').classList.toggle('on', App.mode === 'lane' && !banner.classList.contains('hidden'));
+    const hidden = banner.classList.contains('hidden');
+    $('btnAddLaneM').classList.toggle('on', App.mode === 'lane' && !hidden);
     placeBannerTop();
+    if (hidden !== lastBannerHidden) {
+      lastBannerHidden = hidden;
+      if (phone() && S() && view() === 'fig') UI.updatePreview();
+    }
   }).observe(banner, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('resize', placeBannerTop);
   function zoomLabel() { $('btnFigZoom').textContent = UI.figZoom() > 1 ? L('适应宽度', 'Fit') : L('放大', 'Zoom in'); }

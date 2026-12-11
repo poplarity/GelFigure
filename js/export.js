@@ -121,11 +121,11 @@
       rawSources.push(href);
       return `<image data-gf-raster="${idx}"${rest}${selfClose ? '/' : ''}>`;
     });
-    if (!rawSources.length) return { vectorSvg: svg, rasters: [], viewBox: null, rootPar: '' };
+    if (!rawSources.length) return { steps: [{ kind: 'vector', svg }], rasters: [], viewBox: null, rootPar: '' };
 
     const doc = new DOMParser().parseFromString(lite, 'image/svg+xml');
     const root = doc.documentElement;
-    if (!root || doc.querySelector('parsererror')) return { vectorSvg: svg, rasters: [], viewBox: null, rootPar: '' };
+    if (!root || doc.querySelector('parsererror')) return { steps: [{ kind: 'vector', svg }], rasters: [], viewBox: null, rootPar: '' };
 
     const num = (el, k, def = 0) => {
       const v = el.getAttribute(k);
@@ -141,8 +141,8 @@
     };
     const viewBox = parseVB(root, wPt, hPt);
     const rootPar = (root.getAttribute('preserveAspectRatio') || '').trim();
-    const rasters = [];
-    const toRemove = [];
+    const rasterByEl = new Map();
+    let validRasters = 0;
 
     for (const imgEl of Array.from(root.querySelectorAll('image[data-gf-raster]'))) {
       const idx = +imgEl.getAttribute('data-gf-raster');
@@ -165,24 +165,23 @@
       }
       const rx = num(imgEl, 'x', 0), ry = num(imgEl, 'y', 0), rw = num(imgEl, 'width', 0), rh = num(imgEl, 'height', 0);
       const par = (imgEl.getAttribute('preserveAspectRatio') || '').trim();
-      if (!(rw > 0 && rh > 0)) { toRemove.push(imgEl); continue; }
+      if (!(rw > 0 && rh > 0)) { rasterByEl.set(imgEl, null); continue; }
       if (nestedSvg) {
         const nx = num(nestedSvg, 'x', 0), ny = num(nestedSvg, 'y', 0), nw = num(nestedSvg, 'width', 0), nh = num(nestedSvg, 'height', 0);
         const nvb = parseVB(nestedSvg, nw, nh);
-        if (nw > 0 && nh > 0) rasters.push({ src, rx, ry, rw, rh, par, clip: { x: nx, y: ny, w: nw, h: nh, vb: nvb } });
-        toRemove.push(nestedSvg.children.length === 1 ? nestedSvg : imgEl);
+        const r = nw > 0 && nh > 0 ? { src, rx, ry, rw, rh, par, clip: { x: nx, y: ny, w: nw, h: nh, vb: nvb } } : null;
+        if (r) validRasters++;
+        rasterByEl.set(nestedSvg.children.length === 1 ? nestedSvg : imgEl, r);
       } else {
-        rasters.push({ src, rx, ry, rw, rh, par, clip: null });
-        toRemove.push(imgEl);
+        validRasters++;
+        rasterByEl.set(imgEl, { src, rx, ry, rw, rh, par, clip: null });
       }
     }
 
-    if (!rasters.length) return { vectorSvg: svg, rasters: [], viewBox: null, rootPar: '' };
+    if (!validRasters) return { steps: [{ kind: 'vector', svg }], rasters: [], viewBox: null, rootPar: '' };
 
-    toRemove.forEach(el => el.remove());
-
-    // Drop the full-bleed white background <rect> at the start of root <svg> so the pure-vector
-    // overlay stays transparent over the composited gel rasters (svgToCanvas paints #fff first).
+    // Drop the full-bleed white background <rect> at the start of root <svg> so pure-vector
+    // overlay layers stay transparent over composited gel rasters (svgToCanvas paints #fff first).
     for (const ch of Array.from(root.children)) {
       if (ch.localName === 'defs') continue;
       if (ch.localName === 'rect') {
@@ -198,7 +197,54 @@
       break;
     }
 
-    return { vectorSvg: new XMLSerializer().serializeToString(root), rasters, viewBox, rootPar };
+    // Partition into document-ordered raster and pure-vector steps so an enlarged inset dragged
+    // over earlier vector annotations occludes them while keeping its own frame/label crisp on top,
+    // without ever embedding an <image> inside any rasterised SVG Blob.
+    const hasRasterDesc = new Set();
+    for (const el of rasterByEl.keys()) {
+      let cur = el.parentElement;
+      while (cur && cur !== root) { hasRasterDesc.add(cur); cur = cur.parentElement; }
+    }
+    const defsNodes = Array.from(root.children).filter(ch => ch.localName === 'defs');
+    const serializer = new XMLSerializer();
+    const steps = [], rasters = [];
+    let vecNodes = [];
+    const flushVector = () => {
+      if (!vecNodes.length) return;
+      const shell = root.cloneNode(false);
+      for (const d of defsNodes) shell.appendChild(d.cloneNode(true));
+      for (const n of vecNodes) shell.appendChild(n);
+      vecNodes = [];
+      steps.push({ kind: 'vector', svg: serializer.serializeToString(shell) });
+    };
+    const wrapInChain = (leaf, chain) => {
+      let cur = leaf;
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const w = chain[i].cloneNode(false);
+        w.appendChild(cur);
+        cur = w;
+      }
+      return cur;
+    };
+    const walk = (node, chain) => {
+      if (node.localName === 'defs') return;
+      if (rasterByEl.has(node)) {
+        flushVector();
+        const r = rasterByEl.get(node);
+        if (r) { rasters.push(r); steps.push({ kind: 'raster', raster: r }); }
+        return;
+      }
+      if (!hasRasterDesc.has(node)) {
+        vecNodes.push(wrapInChain(node.cloneNode(true), chain));
+        return;
+      }
+      const next = chain.concat(node);
+      for (const sub of Array.from(node.children)) walk(sub, next);
+    };
+    for (const ch of Array.from(root.children)) walk(ch, []);
+    flushVector();
+
+    return { steps, rasters, viewBox, rootPar };
   }
 
   async function svgToCanvas(svg, wPt, hPt, dpi) {
@@ -212,10 +258,11 @@
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.imageSmoothingQuality = 'high';
 
-    const { vectorSvg, rasters, viewBox, rootPar } = splitSvgRasters(svg, wPt, hPt);
+    const { steps, rasters, viewBox, rootPar } = splitSvgRasters(svg, wPt, hPt);
 
+    let sx = 1, sy = 1, ox = 0, oy = 0;
+    const resolved = new Map();
     if (rasters.length && viewBox) {
-      let sx, sy, ox, oy;
       if (rootPar === 'none') {
         sx = c.width / viewBox.w; sy = c.height / viewBox.h;
         ox = -viewBox.x * sx; oy = -viewBox.y * sy;
@@ -226,7 +273,6 @@
         oy = (c.height - viewBox.h * s) / 2 - viewBox.y * s;
       }
 
-      const resolved = new Map();
       const liveCanvas = G.App && G.App._lastGel && G.App._lastGel.canvas;
       const liveHref = G.App && G.App._gelHref;
       for (const r of rasters) {
@@ -238,38 +284,44 @@
           resolved.set(r.src, { el: im, w: im.naturalWidth || im.width, h: im.naturalHeight || im.height });
         }
       }
-
-      for (const r of rasters) {
-        const bmp = resolved.get(r.src);
-        if (!bmp || !(bmp.w > 0 && bmp.h > 0)) continue;
-        if (r.clip) {
-          const cl = r.clip, vb = cl.vb;
-          const cx = ox + cl.x * sx, cy = oy + cl.y * sy, cw = cl.w * sx, ch = cl.h * sy;
-          const vx0 = Math.max(r.rx, vb.x), vy0 = Math.max(r.ry, vb.y);
-          const vx1 = Math.min(r.rx + r.rw, vb.x + vb.w), vy1 = Math.min(r.ry + r.rh, vb.y + vb.h);
-          if (vx1 <= vx0 || vy1 <= vy0) continue;
-          const sX = ((vx0 - r.rx) / r.rw) * bmp.w, sY = ((vy0 - r.ry) / r.rh) * bmp.h;
-          const sW = ((vx1 - vx0) / r.rw) * bmp.w, sH = ((vy1 - vy0) / r.rh) * bmp.h;
-          const dX = cx + ((vx0 - vb.x) / vb.w) * cw, dY = cy + ((vy0 - vb.y) / vb.h) * ch;
-          const dW = ((vx1 - vx0) / vb.w) * cw, dH = ((vy1 - vy0) / vb.h) * ch;
-          ctx.drawImage(bmp.el, sX, sY, sW, sH, dX, dY, dW, dH);
-        } else {
-          let dx = ox + r.rx * sx, dy = oy + r.ry * sy, dw = r.rw * sx, dh = r.rh * sy;
-          if (r.par !== 'none') {
-            const fit = Math.min(dw / bmp.w, dh / bmp.h);
-            const fw = bmp.w * fit, fh = bmp.h * fit;
-            dx += (dw - fw) / 2; dy += (dh - fh) / 2; dw = fw; dh = fh;
-          }
-          ctx.drawImage(bmp.el, 0, 0, bmp.w, bmp.h, dx, dy, dw, dh);
-        }
-      }
     }
 
-    const { img, revoke } = await loadSvgBlob(vectorSvg);
-    try {
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-    } finally {
-      revoke();
+    const drawRaster = r => {
+      const bmp = resolved.get(r.src);
+      if (!bmp || !(bmp.w > 0 && bmp.h > 0)) return;
+      if (r.clip) {
+        const cl = r.clip, vb = cl.vb;
+        const cx = ox + cl.x * sx, cy = oy + cl.y * sy, cw = cl.w * sx, ch = cl.h * sy;
+        const vx0 = Math.max(r.rx, vb.x), vy0 = Math.max(r.ry, vb.y);
+        const vx1 = Math.min(r.rx + r.rw, vb.x + vb.w), vy1 = Math.min(r.ry + r.rh, vb.y + vb.h);
+        if (vx1 <= vx0 || vy1 <= vy0) return;
+        const sX = ((vx0 - r.rx) / r.rw) * bmp.w, sY = ((vy0 - r.ry) / r.rh) * bmp.h;
+        const sW = ((vx1 - vx0) / r.rw) * bmp.w, sH = ((vy1 - vy0) / r.rh) * bmp.h;
+        const dX = cx + ((vx0 - vb.x) / vb.w) * cw, dY = cy + ((vy0 - vb.y) / vb.h) * ch;
+        const dW = ((vx1 - vx0) / vb.w) * cw, dH = ((vy1 - vy0) / vb.h) * ch;
+        ctx.drawImage(bmp.el, sX, sY, sW, sH, dX, dY, dW, dH);
+      } else {
+        let dx = ox + r.rx * sx, dy = oy + r.ry * sy, dw = r.rw * sx, dh = r.rh * sy;
+        if (r.par !== 'none') {
+          const fit = Math.min(dw / bmp.w, dh / bmp.h);
+          const fw = bmp.w * fit, fh = bmp.h * fit;
+          dx += (dw - fw) / 2; dy += (dh - fh) / 2; dw = fw; dh = fh;
+        }
+        ctx.drawImage(bmp.el, 0, 0, bmp.w, bmp.h, dx, dy, dw, dh);
+      }
+    };
+
+    for (const step of steps) {
+      if (step.kind === 'raster') {
+        drawRaster(step.raster);
+      } else {
+        const { img, revoke } = await loadSvgBlob(step.svg);
+        try {
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+        } finally {
+          revoke();
+        }
+      }
     }
     return c;
   }
