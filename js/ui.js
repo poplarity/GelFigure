@@ -607,20 +607,23 @@
     const raw = $('laneBulk').value.replace(/\r/g, '');
     let lanes = figLanes();
     if (!lanes.length) return;
-    const multiline = raw.includes('\n');
-    let names;
+    const singleLine = raw.replace(/\n$/, '');
+    const firstEsc = String(S().lanes[lanes[0]].name || '').replace(/\n/g, ' ↵ ');
+    let isFullList = false, names;
     if (!raw.trim()) {
       if (!lanes.some(li => S().lanes[li].name)) return;
+      isFullList = true;
       names = lanes.map(() => '');
-    } else if (multiline) {
-      names = raw.split('\n').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
-      if (names.length === lanes.length + 1 && names[names.length - 1] === '') names.pop();
     } else if (raw.includes('\t')) {
-      names = raw.split('\t').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
-    } else if (/[,，;；]/.test(raw)) {
-      names = raw.split(/[,，;；]/).map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+      names = singleLine.split(/\t|\n/).map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+    } else if (!singleLine.includes('\n') && /[,，;；]/.test(singleLine) && !(raw.endsWith('\n') && lanes.length === 2 && singleLine === firstEsc)) {
+      names = singleLine.split(/[,，;；]/).map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+    } else if (raw.includes('\n')) {
+      isFullList = true;
+      names = raw.split('\n').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+      if (names.length > lanes.length && names[names.length - 1] === '') names.pop();
     } else {
-      names = [raw.replace(/\s*↵\s*/g, '\n').trim()];
+      names = [singleLine.replace(/\s*↵\s*/g, '\n').trim()];
     }
     // more names than lanes in the figure: widen the range to the right
     if (names.length > lanes.length) {
@@ -634,7 +637,7 @@
     const toRemember = [];
     let changed = false, namedCount = 0;
     lanes.forEach((li, k) => {
-      if (!multiline && k >= names.length) { if (S().lanes[li].name) namedCount++; return; }
+      if (!isFullList && k >= names.length) { if (S().lanes[li].name) namedCount++; return; }
       const next = k < names.length ? names[k] : '';
       const lane = S().lanes[li], prev = String(lane.name || '');
       if (next) namedCount++;
@@ -649,6 +652,9 @@
     prefillBulkNames();
     toast(L(`已更新泳道名（当前共 ${namedCount} 个命名泳道）`, `Updated lane names (${namedCount} named)`));
   }
+  function syncBulkBoxLayout() {
+    if (S()) requestAnimationFrame(() => { if (S()) updatePreview(); });
+  }
   $('btnEditNames').onclick = () => {
     if (!S()) return;
     if (G.Mobile && isPhone()) G.Mobile.setView('fig');
@@ -661,9 +667,10 @@
     const opening = $('figureNames').classList.contains('hidden');
     $('figureNames').classList.toggle('hidden', !opening);
     if (opening) { prefillBulkNames(); $('laneBulk').focus(); }
+    syncBulkBoxLayout();
   };
-  $('btnBulkClose').onclick = () => $('figureNames').classList.add('hidden');
-  $('btnBulkApply').onclick = () => { if (S()) { applyBulk(); $('figureNames').classList.add('hidden'); } };
+  $('btnBulkClose').onclick = () => { $('figureNames').classList.add('hidden'); syncBulkBoxLayout(); };
+  $('btnBulkApply').onclick = () => { if (S()) { applyBulk(); $('figureNames').classList.add('hidden'); syncBulkBoxLayout(); } };
   $('btnBulkCopy').onclick = async () => {
     if (!S()) return;
     const text = $('laneBulk').value || figLanes().map(li => S().lanes[li].name || '').join('\n');
@@ -721,6 +728,7 @@
       try {
         flushPending();
         const r = await App.applyHistoryAnnotations(btn.dataset.reuseProj);
+        if (!r || r.stale || !r.ok) return;
         $('reuseRecentMenu').open = false;
         toast(L(
           `已沿用「${r.projectName}」的泳道名与标注（当前裁切与泳道线未改动，Ctrl+Z 可撤销）`,
@@ -1597,7 +1605,7 @@
     if (!st || !cv.clientWidth) return;
     const dpr = window.devicePixelRatio || 1, W = cv.width = cv.clientWidth * dpr, H = cv.height = 40 * dpr;
     const ctx = cv.getContext('2d');
-    const key = [st.rotation, st.crop.x, st.crop.y, st.crop.w, st.crop.h].join();
+    const key = [st.file && st.file.sha256 || '', st.orient || '', st.rotation, st.crop.x, st.crop.y, st.crop.w, st.crop.h].join('|');
     if (!histCache || histCache.key !== key) {
       const c = App.cropImg(), bins = new Float32Array(200), step = Math.max(1, (c.data.length / 300000) | 0);
       for (let i = 0; i < c.data.length; i += step) bins[Math.min(199, (Math.sqrt(Math.max(0, c.data[i])) * 200) | 0)]++;

@@ -139,7 +139,10 @@
       return;
     }
     if (suggestIdx >= suggestItems.length) suggestIdx = -1;
-    suggestBox.innerHTML = `<div class="fed-suggest-head"><span>${L('常用名（点选，或 ↑↓ + 回车）', 'Recent names (click or ↑↓ + Enter)')}</span><button type="button" class="fed-suggest-clear" data-recent-clear="1">${L('清空', 'Clear all')}</button></div>`
+    const headHint = (coarse.matches || phone())
+      ? L('常用名（点选填入）', 'Recent names (tap to fill)')
+      : L('常用名（点选，或 ↑↓ + 回车）', 'Recent names (click or ↑↓ + Enter)');
+    suggestBox.innerHTML = `<div class="fed-suggest-head"><span>${headHint}</span><button type="button" class="fed-suggest-clear" data-recent-clear="1">${L('清空', 'Clear all')}</button></div>`
       + `<div class="fed-suggest-list" role="listbox">${suggestItems.map((it, k) => {
         const label = it.text.replace(/\s*\n\s*/g, ' ↵ ');
         return `<div class="fed-suggest-row${k === suggestIdx ? ' is-active' : ''}" data-recent-idx="${k}" role="option" aria-selected="${k === suggestIdx}">`
@@ -152,7 +155,7 @@
   function applySuggestedName(idx) {
     const it = suggestItems[idx];
     if (!edit || edit.kind !== 'lane' || !it) return;
-    edit.runs = Array.isArray(it.runs) ? G.NameText.normalize(it.runs) : G.NameText.legacy(it.text);
+    edit.runs = G.NameText.normalize(Array.isArray(it.runs) && it.runs.length ? it.runs : [{ text: it.text }]);
     G.NameText.write(S().lanes[edit.id], edit.runs);
     fed.value = G.NameText.plain(edit.runs);
     edit.typed = true; edit.dirty = true;

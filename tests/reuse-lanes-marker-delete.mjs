@@ -591,6 +591,23 @@ export async function reuseLanesMarkerChecks(browser, base, root, engine) {
       assert(chooserCheck.hasC1 && chooserCheck.hasC2, 'custom markers show direct delete button in chooser rows');
       assert(chooserCheck.previewHasDelForCustom, 'selected custom marker shows Delete button in preview pane');
 
+      // QA-06a: #markerModelDeleteCustom must carry clear red danger styling with readable contrast
+      const dangerStyle = await p.locator('#markerModelDeleteCustom').evaluate(el => {
+        const cs = getComputedStyle(el);
+        const fg = cs.color.match(/\d+/g).slice(0, 3).map(Number);
+        const bg = cs.backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+        const lum = rgb => {
+          const c = rgb.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        const l1 = lum(fg), l2 = lum(bg);
+        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        return { fg, bg, ratio };
+      });
+      assert(dangerStyle.fg[0] >= 170 && dangerStyle.fg[0] > dangerStyle.fg[1] + 80 && dangerStyle.fg[0] > dangerStyle.fg[2] + 80,
+        `Delete ladder button must look visibly red (${JSON.stringify(dangerStyle.fg)})`);
+      assert(dangerStyle.ratio >= 4.5, `Delete ladder button contrast >= 4.5 (${dangerStyle.ratio})`);
+
       // Select a built-in ladder in preview -> preview Delete button disappears
       await p.locator('#markerModelResults [data-model-id="gr1kbplus"]').click();
       assert.equal(await p.locator('#markerModelDeleteCustom').count(), 0, 'built-in preview has no delete button');
@@ -680,6 +697,53 @@ export async function reuseLanesMarkerChecks(browser, base, root, engine) {
       await mp.keyboard.press('Escape');
       await mp.locator('#btnMore').click();
       assert(await mp.locator('#moreSheet [data-m="replaceKeep"]').isVisible(), 'phone More sheet exposes Replace image (keep labels)');
+      await mp.keyboard.press('Escape');
+
+      // QA-03: Mobile 390x844 recent lane-name suggestions touch header & unclipped × delete button
+      await mp.evaluate(() => {
+        App.clearRecentLaneNames();
+        App.rememberLaneNames([
+          'Anti-Phospho-ERK1/2 (Thr202/Tyr204)',
+          'WT-Control-Rep1',
+          'KO-Clone-A2',
+          'Input-5%',
+          'IgG-Mock',
+          'NTC-Blank'
+        ]);
+        if (window.Mobile) Mobile.setView('fig');
+        const fl = UI.figLanes();
+        FigEdit.openEd('lane', fl[1]);
+      });
+      await mp.locator('#fedSuggest:not(.hidden)').waitFor();
+      await mp.screenshot({ path: path.join(dir, 'mobile-390-suggest-zh.png') });
+      const mSuggestMetrics = await mp.evaluate(() => {
+        const headText = document.querySelector('#fedSuggest .fed-suggest-head span')?.textContent || '';
+        const barRect = document.getElementById('fedBar').getBoundingClientRect();
+        const listRect = document.querySelector('#fedSuggest .fed-suggest-list').getBoundingClientRect();
+        const del = document.querySelector('#fedSuggest .fed-suggest-del');
+        const delRect = del.getBoundingClientRect();
+        const cs = getComputedStyle(del);
+        const contentW = delRect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return {
+          headText,
+          barH: barRect.height,
+          barRight: barRect.right,
+          listRight: listRect.right,
+          delW: delRect.width,
+          delH: delRect.height,
+          contentW,
+          delRight: delRect.right
+        };
+      });
+      assert(mSuggestMetrics.headText.includes('点选填入') && !mSuggestMetrics.headText.includes('↑↓'),
+        `touch suggestion header should be touch-specific (${mSuggestMetrics.headText})`);
+      assert(mSuggestMetrics.delW >= 30 && mSuggestMetrics.contentW >= 28,
+        `mobile × button must not be crushed by #fedBar button padding (${JSON.stringify(mSuggestMetrics)})`);
+      assert(mSuggestMetrics.delRight <= mSuggestMetrics.listRight + 1 && mSuggestMetrics.barRight <= 390,
+        `mobile × button must stay inside list & 390px viewport (${JSON.stringify(mSuggestMetrics)})`);
+      assert(mSuggestMetrics.barH <= 375, `mobile #fedBar stays compact for soft keyboard (${mSuggestMetrics.barH})`);
+      await mp.locator('#fedSuggest [data-recent-del="0"]').click();
+      assert.equal(await mp.evaluate(() => App.recentLaneNames().length), 5, 'tapping mobile × removes item cleanly');
       assert.deepEqual(mErrs, []);
       await mCtx.close();
 
@@ -724,6 +788,207 @@ export async function reuseLanesMarkerChecks(browser, base, root, engine) {
       assert.deepEqual(extReqs, [], 'zero external HTTP(S) requests from offline single-file');
       assert.deepEqual(fErrs, []);
       await fCtx.close();
+    });
+
+    // 9. Round-1 QA adversarial regressions (QA-01, QA-02, QA-04, QA-05, QA-06b)
+    await check('QA-01 & QA-06b: bulk paste handles Excel/comma trailing newlines without wiping trailing lanes, and toggling #figureNames rescales preview', async () => {
+      await p.setViewportSize({ width: 1280, height: 800 });
+      await ready('zh');
+      const fl = await p.evaluate(() => {
+        const lanes = UI.figLanes();
+        App.S.lanes[lanes[6]].name = 'Keep-Lane7';
+        App.commit();
+        return lanes;
+      });
+      const svgHClosed0 = await p.locator('#preview svg').evaluate(el => el.getBoundingClientRect().height);
+
+      // Open bulk box -> preview shrinks to fit smaller #previewBox; closing restores full preview height (QA-06b)
+      await p.locator('#btnBulkNames').click();
+      await p.locator('#figureNames:not(.hidden)').waitFor();
+      await p.waitForTimeout(40);
+      const svgHOpen = await p.locator('#preview svg').evaluate(el => el.getBoundingClientRect().height);
+      assert(svgHOpen < svgHClosed0, `preview shrinks while bulk box is open (${svgHOpen} < ${svgHClosed0})`);
+
+      // QA-01a: Excel single-row paste with trailing \n
+      await p.locator('#laneBulk').fill('M\tWT-1\tKO-1\tKO-2\tNTC\n');
+      await p.locator('#btnBulkApply').click();
+      await p.waitForTimeout(40);
+      const svgHRestored = await p.locator('#preview svg').evaluate(el => el.getBoundingClientRect().height);
+      assert(Math.abs(svgHRestored - svgHClosed0) <= 4, `closing bulk box rescales preview back (${svgHRestored} vs ${svgHClosed0})`);
+
+      let laneNames = await p.evaluate(idx => idx.map(i => App.S.lanes[i].name), fl);
+      assert.deepEqual(laneNames.slice(0, 5), ['M', 'WT-1', 'KO-1', 'KO-2', 'NTC']);
+      assert.equal(laneNames[6], 'Keep-Lane7', 'Excel single-row paste must not wipe lanes beyond pasted columns');
+
+      // QA-01b: 2-row Excel table paste with trailing \n
+      await p.locator('#btnBulkNames').click();
+      await p.locator('#laneBulk').fill('M\tA1\tA2\nA3\tA4\n');
+      await p.locator('#btnBulkApply').click();
+      laneNames = await p.evaluate(idx => idx.map(i => App.S.lanes[i].name), fl);
+      assert.deepEqual(laneNames.slice(0, 5), ['M', 'A1', 'A2', 'A3', 'A4']);
+      assert.equal(laneNames[6], 'Keep-Lane7', '2-row tab paste preserves untouched trailing lanes');
+
+      // QA-01c: Comma/semicolon single-line paste with trailing \n
+      await p.locator('#btnBulkNames').click();
+      await p.locator('#laneBulk').fill('M, S1, S2；S3\n');
+      await p.locator('#btnBulkApply').click();
+      laneNames = await p.evaluate(idx => idx.map(i => App.S.lanes[i].name), fl);
+      assert.deepEqual(laneNames.slice(0, 5), ['M', 'S1', 'S2', 'S3', 'A4']);
+      assert.equal(laneNames[6], 'Keep-Lane7', 'comma paste with trailing newline preserves lane 5 and lane 7');
+    });
+
+    await check('QA-02: Reuse recent never resurrects deleted custom ladders across gel types, clears stale names from longer prior projects, and guards async state identity', async () => {
+      // 2a: Create custom DNA ladder -> archive DNA project -> delete custom DNA ladder -> apply on protein gel
+      await ready('zh');
+      const dnaHist = await p.evaluate(async () => {
+        await Ladders.ready;
+        const c = Ladders.saveCustom('QA-Deleted-DNA-Ladder', [8000, 4000, 2000, 1000, 500], 'dna');
+        MarkerUI.applyModel(App.S.markers[0], c.id);
+        const fl = App.figureLanes();
+        for (let k = 1; k < fl.length; k++) App.S.lanes[fl[k]].name = `ProjA-${k}`;
+        App.commit();
+        await App.saveDraft();
+        const projAId = App.projectId;
+        UI.deleteCustomLadder(c.id);
+        await Ladders.flush();
+        return { customDnaId: c.id, projAId, existsAfterDel: !!Ladders.get(c.id) };
+      });
+      assert.equal(dnaHist.existsAfterDel, false);
+
+      // Switch to a protein gel and reuse the DNA project's annotations
+      await ready('zh', 'demo=protein');
+      const afterCrossApply = await p.evaluate(async ({ customDnaId, projAId }) => {
+        const r = await App.applyHistoryAnnotations(projAId);
+        return {
+          ok: r.ok,
+          resurrected: !!Ladders.get(customDnaId),
+          allDnaIds: Ladders.all('dna').map(l => l.id),
+          lane1Name: App.S.lanes[App.figureLanes()[1]].name,
+          markerKind: Ladders.kindOf(Ladders.get(App.S.markers[0].ladderId))
+        };
+      }, dnaHist);
+      assert.equal(afterCrossApply.ok, true);
+      assert.equal(afterCrossApply.lane1Name, 'ProjA-1');
+      assert.equal(afterCrossApply.markerKind, 'protein');
+      assert.equal(afterCrossApply.resurrected, false, 'deleted custom DNA ladder must NEVER be resurrected when applying onto a protein gel');
+      assert(!afterCrossApply.allDnaIds.includes(dnaHist.customDnaId));
+
+      // 2b: Create a shorter 5-lane project B, then on an 11-lane gel apply 11-lane project A followed by 5-lane project B
+      await ready('zh');
+      const projBId = await p.evaluate(async () => {
+        const fl = App.figureLanes();
+        App.setLaneRange(fl[0], fl[4]); // 5 visible lanes
+        const fl5 = App.figureLanes();
+        App.S.lanes[fl5[0]].name = 'M';
+        for (let k = 1; k < fl5.length; k++) App.S.lanes[fl5[k]].name = `ProjB-${k}`;
+        App.commit();
+        await App.saveDraft();
+        return App.projectId;
+      });
+
+      await ready('zh');
+      const shortOverLong = await p.evaluate(async ({ projAId, projBId }) => {
+        await App.applyHistoryAnnotations(projAId);
+        const namesAfterA = App.figureLanes().map(i => App.S.lanes[i].name);
+        await App.applyHistoryAnnotations(projBId);
+        const namesAfterB = App.figureLanes().map(i => App.S.lanes[i].name);
+        App.undo();
+        const namesAfterUndo = App.figureLanes().map(i => App.S.lanes[i].name);
+        return { namesAfterA, namesAfterB, namesAfterUndo };
+      }, { projAId: dnaHist.projAId, projBId });
+
+      assert.equal(shortOverLong.namesAfterA[5], 'ProjA-5');
+      assert.deepEqual(shortOverLong.namesAfterB.slice(0, 5), ['M', 'ProjB-1', 'ProjB-2', 'ProjB-3', 'ProjB-4']);
+      assert(shortOverLong.namesAfterB.slice(5).every(n => n === ''),
+        `lanes 6..N must be cleared of ProjA stale names (${JSON.stringify(shortOverLong.namesAfterB)})`);
+      assert.equal(shortOverLong.namesAfterUndo[5], 'ProjA-5', 'undo restores ProjA names cleanly');
+
+      // 2c: Async state identity guard when App.S is replaced mid-flight
+      const raceCheck = await p.evaluate(async projBId => {
+        const pending = App.applyHistoryAnnotations(projBId);
+        const fresh = JSON.parse(JSON.stringify(App.S));
+        fresh.lanes.forEach((l, i) => { l.name = i === 0 ? 'M' : `Fresh-${i}`; });
+        App.S = fresh;
+        const res = await pending;
+        return { res, lane1: App.S.lanes[1].name };
+      }, projBId);
+      assert.equal(raceCheck.res.ok, false);
+      assert.equal(raceCheck.res.stale, true);
+      assert.equal(raceCheck.lane1, 'Fresh-1', 'in-flight applyHistoryAnnotations must not mutate replaced App.S');
+    });
+
+    await check('QA-04 & QA-05: recent suggestions preserve literal asterisks (2*3*4, *ctrl*), and same-size replacement refreshes #histo cache immediately', async () => {
+      await ready('zh');
+      await p.evaluate(() => App.clearRecentLaneNames());
+      const fl = await p.evaluate(() => UI.figLanes());
+
+      // QA-04: Enter literal "2*3*4" and "*ctrl*" without italic, then pick them from suggestions on subsequent lanes
+      await p.evaluate(i => FigEdit.openEd('lane', i), fl[1]);
+      await p.locator('#floatEd:not(.hidden)').waitFor();
+      await p.locator('#floatEd').fill('2*3*4');
+      await p.locator('#floatEd').press('Enter');
+      await p.waitForFunction(expected => document.getElementById('floatEd').placeholder.includes(String(expected + 1)), fl[2]);
+      await p.locator('#floatEd').fill('*ctrl*');
+      await p.locator('#floatEd').press('Enter');
+      await p.waitForFunction(expected => document.getElementById('floatEd').placeholder.includes(String(expected + 1)), fl[3]);
+
+      // On fl[3], pick '*ctrl*' (index 0); commit; on fl[4], pick '2*3*4' (index 1); commit
+      await p.locator('#fedSuggest [data-recent-pick="0"]').click();
+      assert.equal(await p.locator('#floatEd').inputValue(), '*ctrl*');
+      await p.locator('#floatEd').press('Enter');
+      await p.waitForFunction(expected => document.getElementById('floatEd').placeholder.includes(String(expected + 1)), fl[4]);
+      await p.locator('#fedSuggest [data-recent-pick="1"]').click();
+      assert.equal(await p.locator('#floatEd').inputValue(), '2*3*4');
+      await p.locator('#floatEd').press('Enter');
+      await p.locator('#floatEd').press('Escape');
+
+      const starCheck = await p.evaluate(idx => [1, 2, 3, 4].map(k => ({
+        name: App.S.lanes[idx[k]].name,
+        hasItalic: (App.S.lanes[idx[k]].nameRuns || []).some(r => r.italic)
+      })), fl);
+      assert.deepEqual(starCheck, [
+        { name: '2*3*4', hasItalic: false },
+        { name: '*ctrl*', hasItalic: false },
+        { name: '*ctrl*', hasItalic: false },
+        { name: '2*3*4', hasItalic: false }
+      ]);
+
+      // QA-05: Open manual contrast details (#contrastManual) so #histo is visible, then replace with same-size image
+      const histDiff = await p.evaluate(async () => {
+        const det = document.getElementById('contrastManual');
+        if (det) det.open = true;
+        App.emit('change');
+        await new Promise(r => requestAnimationFrame(r));
+        const histSignature = () => {
+          const cv = document.getElementById('histo');
+          const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+          let grayCount = 0, sumX = 0;
+          for (let y = 0; y < cv.height; y++) {
+            for (let x = 0; x < cv.width; x++) {
+              const i = (y * cv.width + x) * 4;
+              // grey histogram bars (#c3cad4, optionally under translucent blue level fill -> alpha > 200 & R > 140)
+              if (px[i + 3] > 200 && px[i] > 140) { grayCount++; sumX += x; }
+            }
+          }
+          return { grayCount, meanX: grayCount ? +(sumX / grayCount).toFixed(2) : 0 };
+        };
+        const savedLevels = Object.assign({}, App.S.levels);
+        const beforeSig = histSignature();
+
+        const raw = App.rawSrc;
+        const shifted = new Float32Array(raw.data.length);
+        for (let i = 0; i < shifted.length; i++) shifted[i] = Math.min(1, 0.55 + raw.data[i] * 0.42);
+        const f = new File([Demo.encodeTiff16({ width: raw.w, height: raw.h, data: shifted })], 'histo_shifted_same.tif', { type: 'image/tiff' });
+        await App.replaceImageKeepAnnotations([f]);
+        Object.assign(App.S.levels, savedLevels);
+        App.emit('change');
+        await new Promise(r => requestAnimationFrame(r));
+        const afterSig = histSignature();
+        return { beforeSig, afterSig };
+      });
+      assert(histDiff.beforeSig.grayCount > 0 && histDiff.afterSig.grayCount > 0);
+      assert(Math.abs(histDiff.afterSig.meanX - histDiff.beforeSig.meanX) > 15,
+        `#histo must update immediately after same-size image replacement (${JSON.stringify(histDiff)})`);
     });
 
     await check('zero uncaught page errors across suite', async () => {

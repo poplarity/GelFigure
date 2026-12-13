@@ -170,10 +170,12 @@
   });
   App.applyHistoryAnnotations = async projectId => {
     if (!App.S) throw new Error(L('请先打开一张凝胶图', 'Open a gel image first'));
+    const targetState = App.S;
     const meta = await enqueue(async () => {
       await withMigration(() => {});
       return transaction('readonly', st => st.get('project:' + projectId));
     });
+    if (!App.S || App.S !== targetState) return { ok: false, stale: true };
     if (!meta || !meta.state) throw new Error(L('找不到这个历史项目的标注记录', 'Annotations not found in local history'));
     const srcState = JSON.parse(meta.state);
     const payload = App.extractReusableAnnotations(srcState, meta.ladders);

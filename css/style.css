@@ -65,6 +65,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:active { transform: translateY(1px); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: var(--accent-dk); border-color: var(--accent-dk); }
+.btn.danger { color: var(--danger); border-color: #f1c0c5; background: #fff7f7; }
+.btn.danger:hover { background: #fee2e2; border-color: #ea9ca4; color: #a40e26; }
 .btn.ghost { background: transparent; border-color: transparent; color: #cfd8e3; }
 .btn.ghost:hover { background: rgba(255,255,255,.1); }
 #panel .btn.ghost, .col-head .btn.ghost, .popover .btn.ghost { color: var(--muted); }
@@ -876,24 +878,28 @@ html, body { height: 100dvh; }
 
 .fed-suggest { display:flex; flex-direction:column; gap:4px; padding-bottom:6px; margin-bottom:2px; border-bottom:1px solid rgba(255,255,255,.16); min-width:200px; max-width:min(320px, calc(100vw - 34px)); white-space:normal; }
 .fed-suggest-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:#9fb0c5; }
-.fed-suggest-head .fed-suggest-clear { padding:1px 6px; font-size:11px; color:#cbd9ed; background:rgba(255,255,255,.09); }
-.fed-suggest-head .fed-suggest-clear:hover { background:rgba(255,255,255,.22); color:#fff; }
-.fed-suggest-list { display:flex; flex-direction:column; gap:2px; max-height:128px; overflow-y:auto; }
+#fedBar .fed-suggest-clear { flex:none; padding:2px 7px; font-size:11px; color:#cbd9ed; background:rgba(255,255,255,.09); }
+#fedBar .fed-suggest-clear:hover { background:rgba(255,255,255,.22); color:#fff; }
+.fed-suggest-list { display:flex; flex-direction:column; gap:2px; max-height:128px; overflow-y:auto; padding-right:3px; }
 .fed-suggest-row { display:flex; align-items:stretch; gap:2px; border-radius:5px; background:rgba(255,255,255,.07); }
 .fed-suggest-row.is-active { background:#2f6feb; }
-.fed-suggest-row .fed-suggest-pick { flex:1; min-width:0; text-align:left; background:transparent; padding:4px 8px; border-radius:5px 0 0 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
-.fed-suggest-row .fed-suggest-pick:hover { background:rgba(255,255,255,.14); }
+#fedBar .fed-suggest-pick { flex:1; min-width:0; text-align:left; background:transparent; padding:4px 8px; border-radius:5px 0 0 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+#fedBar .fed-suggest-pick:hover { background:rgba(255,255,255,.14); }
 .fed-suggest-row.is-active .fed-suggest-pick:hover { background:transparent; }
-.fed-suggest-row .fed-suggest-del { flex:none; width:24px; padding:0; text-align:center; background:transparent; color:#9fb0c5; border-radius:0 5px 5px 0; font-size:13px; }
-.fed-suggest-row .fed-suggest-del:hover { background:rgba(220,38,38,.45); color:#fff; }
-.fed-suggest-row.is-active .fed-suggest-del { color:#e2efff; }
+#fedBar .fed-suggest-del { flex:none; width:28px; min-width:28px; padding:0; display:inline-flex; align-items:center; justify-content:center; text-align:center; background:transparent; color:#9fb0c5; border-radius:0 5px 5px 0; font-size:14px; line-height:1; }
+#fedBar .fed-suggest-del:hover { background:rgba(220,38,38,.45); color:#fff; }
+#fedBar .fed-suggest-row.is-active .fed-suggest-del { color:#e2efff; }
 
 .marker-del-btn { flex:none; width:32px; border:0; border-left:1px solid #edf0f4; background:transparent; color:#94a3b8; font-size:16px; cursor:pointer; }
 .marker-del-btn:hover { background:#fef2f2; color:var(--danger); }
 .marker-preview-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 .preset-del-btn { flex:none; border:0; background:transparent; color:#94a3b8; font-size:15px; line-height:1; padding:2px 5px; border-radius:4px; cursor:pointer; }
 .preset-del-btn:hover { background:#fef2f2; color:var(--danger); }
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 520px) and (pointer: coarse) {
   .replace-choice-body { width:100%; }
-  .fed-suggest { max-width:calc(100vw - 34px); }
+  .fed-suggest { max-width:none; width:100%; }
+  .fed-suggest-list { max-height:96px; padding-right:4px; }
+  #fedBar .fed-suggest-pick { padding:5px 9px; font-size:12.5px; }
+  #fedBar .fed-suggest-del { width:34px; min-width:34px; min-height:30px; padding:0; font-size:16px; }
+  #fedBar .fed-suggest-clear { padding:3px 8px; font-size:11.5px; }
 }

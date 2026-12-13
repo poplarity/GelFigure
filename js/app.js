@@ -556,7 +556,7 @@
    *    but a band core flattened this way is just as lost in the figure) */
   App.clipStats = function () {
     const S = App.S, lv = S.levels;
-    const key = [S.rotation, S.crop.x, S.crop.y, S.crop.w, S.crop.h, lv.black, lv.white].join('|');
+    const key = [S.file && S.file.sha256 || '', S.orient || '', S.rotation, S.crop.x, S.crop.y, S.crop.w, S.crop.h, lv.black, lv.white].join('|');
     if (App._clipKey === key) return App._clip;
     const c = App.cropImg(), d = c.data, n = d.length;
     let sensor = 0, high = 0, low = 0;
@@ -2165,7 +2165,6 @@
   App.applyReusableAnnotations = function (payload, opts = {}) {
     const S = App.S;
     if (!S || !payload) return null;
-    (payload.ladders || []).forEach(d => G.Ladders.importDef(d));
     const dstFl = App.figureLanes();
     const targets = dstFl.length ? dstFl : S.lanes.map((_, i) => i);
     if (opts.keepStyle && payload.style) {
@@ -2175,15 +2174,20 @@
     }
     const kind = App.gelKind();
     const validUnits = kind === 'protein' ? ['kDa', 'kDa-inline', 'none'] : ['bp', 'kb', 'auto', 'bp-inline', 'kb-inline', 'none'];
+    const ladDefs = new Map((payload.ladders || []).filter(Boolean).map(d => [d.id, d]));
     const compatMarkers = (payload.markers || []).filter(m => {
-      const lad = G.Ladders.get(m.ladderId);
+      const lad = G.Ladders.get(m.ladderId) || ladDefs.get(m.ladderId);
       return lad && G.Ladders.kindOf(lad) === kind;
     });
+    const ensureCompatLadder = id => {
+      if (!G.Ladders.get(id) && ladDefs.has(id)) G.Ladders.importDef(ladDefs.get(id));
+    };
     let markerApplied = false;
     if (compatMarkers.length) {
       if (S.markers.length) {
         S.markers.forEach((m, idx) => {
           const cm = compatMarkers[Math.min(idx, compatMarkers.length - 1)];
+          ensureCompatLadder(cm.ladderId);
           m.ladderId = cm.ladderId;
           if (validUnits.includes(cm.unit)) m.unit = cm.unit;
           m.side = cm.side || 'auto';
@@ -2195,6 +2199,7 @@
         markerApplied = true;
       } else {
         const added = compatMarkers.filter(cm => cm.relLane >= 0 && cm.relLane < targets.length).map(cm => {
+          ensureCompatLadder(cm.ladderId);
           const mk = App.newMarker(targets[cm.relLane], cm.ladderId);
           if (validUnits.includes(cm.unit)) mk.unit = cm.unit;
           mk.side = cm.side || 'auto';
@@ -2212,10 +2217,19 @@
     }
     const curMarkers = new Set(S.markers.map(m => m.lane));
     let appliedNames = 0;
-    for (let k = 0; k < Math.min(targets.length, payload.lanes.length); k++) {
-      const li = targets[k], lane = S.lanes[li], src = payload.lanes[k];
-      if (!lane || !src) continue;
-      if (!src.name && curMarkers.has(li) && lane.name === 'M') continue;
+    const srcLanes = Array.isArray(payload.lanes) ? payload.lanes : [];
+    for (let k = 0; k < targets.length; k++) {
+      const li = targets[k], lane = S.lanes[li], src = k < srcLanes.length ? srcLanes[k] : null;
+      if (!lane) continue;
+      const keepDefaultMarkerName = curMarkers.has(li) && lane.name === 'M' && !(Array.isArray(lane.nameRuns) && lane.nameRuns.length);
+      if (!src) {
+        if (!keepDefaultMarkerName) {
+          lane.name = '';
+          delete lane.nameRuns; delete lane.nameStyle; delete lane.weight;
+        }
+        continue;
+      }
+      if (!src.name && keepDefaultMarkerName) continue;
       lane.name = src.name || '';
       delete lane.nameRuns; delete lane.nameStyle; delete lane.weight;
       if (src.weight) lane.weight = src.weight;
