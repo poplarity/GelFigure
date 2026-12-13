@@ -123,6 +123,7 @@
   /* more: files, style, help, language, reset */
   const MORE = {
     open: () => $('fileInput').click(),
+    replaceKeep: () => $('replaceImgInput').click(),
     openProj: () => $('projInput').click(),
     history: () => G.HistoryUI.open(),
     saveProj: () => $('btnSaveProj').click(),
@@ -137,7 +138,7 @@
   };
   $('btnMore').onclick = () => {
     const has = !!S();
-    $('moreSheet').querySelectorAll('[data-m="saveProj"],[data-m="saveTpl"],[data-m="loadTpl"],[data-m="reset"]').forEach(b => b.classList.toggle('hidden', !has));
+    $('moreSheet').querySelectorAll('[data-m="replaceKeep"],[data-m="saveProj"],[data-m="saveTpl"],[data-m="loadTpl"],[data-m="reset"]').forEach(b => b.classList.toggle('hidden', !has));
     openSheet('moreSheet');
   };
   $('moreSheet').addEventListener('click', e => {

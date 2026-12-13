@@ -26,6 +26,7 @@
       <button class="btn ghost" id="btnTplMenu" data-en="File ▾">文件 ▾</button>
       <div class="menu hidden" id="tplMenu">
         <label><span data-en="Open image…">打开图片…</span><small data-en="Select several exposures of one gel to pick the best automatically">可一次选多张同一块胶的不同曝光，自动挑最佳</small><input type="file" id="fileInput3" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden></label>
+        <label id="menuReplaceKeep" class="hidden"><span data-en="Replace image (keep labels)…">保留标注，更换底图…</span><small data-en="Same size adds as contrast exposure; new gel re-detects lanes &amp; keeps labels">同尺寸并入曝光切换；新胶自动分道并套用当前名称与分组</small><input type="file" id="replaceImgInput" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden></label>
         <label><span data-en="Open project…">打开项目…</span><small data-en=".gelfig project file (original image and all annotations)">.gelfig 项目文件（含原图和全部标注）</small><input type="file" id="projInput" accept=".gelfig,.json" hidden></label>
         <button id="btnHistory" data-en="Recent projects…">历史项目…</button>
         <button id="btnUpdates"><span data-en="Release history…">更新日志…</span><small data-app-version></small></button>
@@ -281,6 +282,16 @@
       </div>
       <div id="figureTools" class="figure-tools hidden" role="toolbar" aria-label="成图编辑" data-en-title="Figure editing">
         <button class="btn sm" id="btnEditNames" data-en="Edit names">填写泳道名</button><button class="btn sm ghost" id="btnBulkNames" data-en="Paste names">批量粘贴</button>
+        <details id="reuseRecentMenu" class="figure-text-menu">
+          <summary><span data-en="Reuse recent">沿用最近项目</span></summary>
+          <div class="figure-text-fields reuse-recent-fields" id="reuseRecentFields">
+            <div class="reuse-head">
+              <b data-en="Reuse labels from a recent gel">沿用最近项目的标注</b>
+              <p class="hint" data-en="Applies lane names (with formatting), groups, conditions and matching marker ladder without changing this gel’s crop or lane lines.">一键套用泳道名（含格式）、分组、条件行与匹配胶型的 Marker 型号，不改动当前图的裁切和泳道线。</p>
+            </div>
+            <div id="reuseRecentList" class="reuse-list"></div>
+          </div>
+        </details>
         <span class="h3-note" id="stNames"></span>
         <details id="figureTextMenu" class="figure-text-menu"><summary data-en="Fonts & sizes">字体与字号</summary><div class="figure-text-fields">          <div class="field">
             <label for="fontFamily" data-en="Figure font">成图字体</label>
@@ -319,9 +330,12 @@
         </details>
       </div>
       <div id="figureNames" class="figure-names hidden">
-        <label for="laneBulk" data-en="Names from left to right (paste a row from Excel)">按从左到右粘贴泳道名（可复制 Excel 的一行）</label>
-        <textarea id="laneBulk" rows="2" placeholder="M, WT, KO-1, NTC" data-en-placeholder="M, WT, KO-1, NTC"></textarea>
-        <div class="inline"><span class="hint" data-en="Tabs, commas or new lines. *lacZ* is italic.">Tab、逗号或换行分隔；*lacZ* 表示斜体。</span><button class="btn sm primary" id="btnBulkApply" data-en="Fill names">填入名称</button><button class="btn sm ghost" id="btnBulkClose" data-en="Close">收起</button></div>
+        <div class="figure-names-head">
+          <label for="laneBulk" data-en="Lane names from left to right (one lane per line, or paste from Excel)">从左到右的泳道名（已按一行一道预填，可直接微调或粘贴 Excel）</label>
+          <button type="button" class="btn sm ghost" id="btnBulkCopy" data-en="Copy names">复制名称</button>
+        </div>
+        <textarea id="laneBulk" rows="4" placeholder="M&#10;WT&#10;KO-1&#10;NTC" data-en-placeholder="M&#10;WT&#10;KO-1&#10;NTC"></textarea>
+        <div class="inline"><span class="hint" data-en="One lane per line (or Tab / comma separated). Unchanged names keep italic / sub / sup formatting.">每行对应一条泳道（也支持 Tab / 逗号分隔）；未改动的名称保留原有斜体和上下标格式。</span><button class="btn sm primary" id="btnBulkApply" data-en="Fill names">填入名称</button><button class="btn sm ghost" id="btnBulkClose" data-en="Close">收起</button></div>
       </div>
       <div id="previewBox">
         <div id="preview"></div>
@@ -370,6 +384,7 @@
     <div class="sheet-grip"></div>
     <div class="sheet-head"><h3 data-en="More">更多</h3><button class="sheet-x" data-close aria-label="关闭" data-en-title="Close">×</button></div>
     <button class="sheet-item" data-m="open"><span class="si-ic">＋</span><span class="si-tx"><span data-en="Open image…">打开图片…</span><small data-en="File, photo or camera; several exposures of one gel at once">文件、相册或拍照；可一次选同一块胶的多张曝光</small></span></button>
+    <button class="sheet-item hidden" data-m="replaceKeep"><span class="si-ic">⇄</span><span class="si-tx"><span data-en="Replace image (keep labels)…">保留标注，更换底图…</span><small data-en="Same size adds contrast exposure; new gel re-detects &amp; keeps names">同尺寸并入曝光切换；新胶自动分道并保留名称</small></span></button>
     <button class="sheet-item" data-m="history"><span class="si-ic">◷</span><span class="si-tx"><span data-en="Recent projects">历史项目</span><small id="mCacheStatus" data-en="Continue from saved browser history">从本浏览器保存的历史继续</small></span></button>
     <button class="sheet-item" data-m="openProj"><span class="si-ic">⧉</span><span class="si-tx"><span data-en="Open project…">打开项目…</span><small data-en=".gelfig file with the original image and all annotations">.gelfig 文件，含原图和全部标注</small></span></button>
     <button class="sheet-item" data-m="saveProj"><span class="si-ic">↓</span><span class="si-tx"><span data-en="Save project">保存项目</span><small data-en="Continue on any device">换设备也能接着做</small></span></button>
@@ -407,6 +422,7 @@
 <textarea id="floatEd" class="float-ed hidden" rows="1" autocomplete="off" spellcheck="false" title="编辑文字" data-en-title="Edit text"></textarea>
 <!-- under the text editor: font size of what is being edited; a line break for group labels -->
 <div id="fedBar" class="fed-bar hidden">
+ <div id="fedSuggest" class="fed-suggest hidden" role="region" aria-label="常用泳道名" data-en-title="Recent lane names"></div>
  <div class="fed-row">
   <span class="fed-lbl" id="fedSizeLbl"></span>
   <button data-fz="-" title="小一点" data-en-title="Smaller">A−</button><span class="fed-size" id="fedSize"></span><button data-fz="+" title="大一点" data-en-title="Larger">A+</button>
@@ -698,6 +714,23 @@
     <button type="button" class="btn sm" id="btnPresetSave" data-en="Save presets">保存预设</button>
     <button type="button" class="btn sm primary hidden" id="btnPresetSaveApply" data-en="Save &amp; apply to current gel">保存并应用到当前图</button>
   </div>
+</div></div>
+
+<div id="replaceChoiceDlg" class="dlg hidden"><div class="dlg-body replace-choice-body" role="dialog" aria-modal="true" aria-labelledby="rcTitle">
+  <button class="dlg-x" id="rcClose" title="关闭" data-en-title="Close" aria-label="Close">×</button>
+  <h3 id="rcTitle" data-en="Replace gel image">更换凝胶图片</h3>
+  <p class="pf-lead" id="rcLead"></p>
+  <div class="replace-choices">
+    <button type="button" class="replace-choice is-primary" id="rcKeep">
+      <strong data-en="Keep current annotations &amp; replace image">保留当前标注，更换底图</strong>
+      <span data-en="Same size: joins the exposure bar at the top with 100% of names, markers, calibration &amp; boxes kept. Different size: auto-detects lanes on the new gel and applies your names, groups, conditions &amp; marker model (Ctrl+Z undoes).">同尺寸图片并入顶部曝光条原位切换（100% 保留名称、校准点与全部框线）；不同尺寸新胶自动识别泳道并套用泳道名、分组、条件与 Marker 型号（可撤销）。</span>
+    </button>
+    <button type="button" class="replace-choice" id="rcNew">
+      <strong data-en="Open as a new gel (clear current annotations)">作为新实验打开（清空当前标注）</strong>
+      <span data-en="Starts fresh on the new image. Your previous gel stays saved in Recent projects.">清空当前标注重新开始；刚才那张胶的进度仍保留在“历史项目”中。</span>
+    </button>
+  </div>
+  <div class="actions"><button type="button" class="btn sm" id="rcCancel" data-en="Cancel">取消</button></div>
 </div></div>
 
 <div id="preflightDlg" class="dlg hidden"><div class="dlg-body pf" role="dialog" aria-modal="true" aria-labelledby="pfTitle">

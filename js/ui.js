@@ -67,13 +67,108 @@
       'The current work could not be cached (storage is unavailable or full). Save a project file first. Switch anyway and discard unsaved changes?'));
   }
 
-  /* ---------- loading ---------- */
-  // files: FileList / array. A .gelfig opens a project; several images = several exposures
-  async function load(files) {
+  /* ---------- loading & replace-image confirmation ---------- */
+  let rcSession = null;
+  function renderReplaceChoiceLead() {
+    if (!rcSession) return;
+    const files = rcSession.files, first = files[0]?.name || L('新图片', 'new image');
+    const moreZh = files.length > 1 ? ` 等 ${files.length} 张图片` : '';
+    const moreEn = files.length > 1 ? ` (+${files.length - 1} more)` : '';
+    $('rcLead').textContent = L(
+      `即将打开「${first}」${moreZh}。当前胶图已有编辑好的泳道名或标注，请选择打开方式：`,
+      `Opening “${first}”${moreEn}. The current gel already has lane names or annotations — how would you like to open it?`
+    );
+  }
+  function askReplaceChoice(files) {
+    return new Promise(resolve => {
+      if (rcSession) rcSession.close(null);
+      const trigger = document.activeElement;
+      const close = choice => {
+        if (!rcSession) return;
+        rcSession = null;
+        $('replaceChoiceDlg').classList.add('hidden');
+        if (!choice && trigger && trigger.isConnected && trigger.focus) trigger.focus({ preventScroll: true });
+        resolve(choice);
+      };
+      rcSession = { files, close };
+      renderReplaceChoiceLead();
+      $('replaceChoiceDlg').classList.remove('hidden');
+      $('rcKeep').onclick = () => close('keep');
+      $('rcNew').onclick = () => close('new');
+      $('rcCancel').onclick = () => close(null);
+      $('rcClose').onclick = () => close(null);
+      $('rcKeep').focus({ preventScroll: true });
+    });
+  }
+  $('replaceChoiceDlg').addEventListener('click', e => { if (e.target === $('replaceChoiceDlg') && rcSession) rcSession.close(null); });
+  $('replaceChoiceDlg').addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    e.stopPropagation();
+    if (e.key === 'Escape' && rcSession) { e.preventDefault(); rcSession.close(null); return; }
+    if (e.key === 'Tab') {
+      const els = [...$('replaceChoiceDlg').querySelectorAll('button:not(:disabled)')].filter(el => el.getClientRects().length);
+      if (!els.length) return;
+      const first = els[0], last = els[els.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  async function replaceWithAnnotations(files) {
+    files = [...(files.length != null ? files : [files])];
+    if (!files.length) return;
+    flushPending();
+    if (G.Mobile && G.Mobile.fitPhotos) files = await G.Mobile.fitPhotos(files);
+    const r = await App.replaceImageKeepAnnotations(files);
+    if (!r || !r.ok) return;
+    renderExposures();
+    if (r.freshLoad) return;
+    if (r.sameSize) {
+      toast(L(
+        `已切换到底图「${r.fileName}」，全部泳道名、校准点与标注 100% 保留（顶部曝光条可随时切回，Ctrl+Z 可撤销）`,
+        `Switched to “${r.fileName}” with 100% of lane names, calibration & annotations kept (use the exposure bar above to switch back; Ctrl+Z undoes)`
+      ), 4600);
+    } else {
+      const keptPartsZh = [], keptPartsEn = [];
+      if (r.groups) { keptPartsZh.push(`${r.groups} 个分组`); keptPartsEn.push(`${r.groups} group${r.groups > 1 ? 's' : ''}`); }
+      if (r.conditions) { keptPartsZh.push(`${r.conditions} 行条件`); keptPartsEn.push(`${r.conditions} condition row${r.conditions > 1 ? 's' : ''}`); }
+      if (r.markerApplied) { keptPartsZh.push('同类型 Marker 型号'); keptPartsEn.push('matching marker ladder'); }
+      const extraZh = keptPartsZh.length ? '、' + keptPartsZh.join('、') : '';
+      const extraEn = keptPartsEn.length ? ', ' + keptPartsEn.join(', ') : '';
+      const SKIP_ZH = { arrows: '目标条带箭头', boxes: '区域放大框', brackets: '侧边括号', notes: '胶内文本框' };
+      const SKIP_EN = { arrows: 'band arrows', boxes: 'region boxes', brackets: 'side brackets', notes: 'in-gel notes' };
+      const sk = r.skippedPixelAnnos || [];
+      if (sk.length) {
+        toast(L(
+          `新胶尺寸不同，已自动识别泳道并套用 ${r.appliedNames} 个泳道名${extraZh}；原图的${sk.map(k => SKIP_ZH[k]).join('、')}因位置不同未硬贴（Ctrl+Z 可撤销回原图）`,
+          `New gel has different dimensions: auto-detected lanes and applied ${r.appliedNames} lane name${r.appliedNames === 1 ? '' : 's'}${extraEn}; pixel-bound ${sk.map(k => SKIP_EN[k]).join(', ')} were not copied (Ctrl+Z restores the previous gel)`
+        ), 5600);
+      } else {
+        toast(L(
+          `新胶尺寸不同，已自动识别泳道并套用 ${r.appliedNames} 个泳道名${extraZh}（Ctrl+Z 可撤销回原图）`,
+          `New gel has different dimensions: auto-detected lanes and applied ${r.appliedNames} lane name${r.appliedNames === 1 ? '' : 's'}${extraEn} (Ctrl+Z restores the previous gel)`
+        ), 4800);
+      }
+    }
+    (App.loadWarnings || []).forEach(w => toast(w, 5200));
+  }
+
+  // files: FileList / array. A .gelfig opens a project; several images = several exposures.
+  // Interactive UI entries (file pickers, window drop, trusted clipboard paste) pass mode = 'prompt'
+  // so an already-annotated gel offers "Keep annotations & replace image" vs "Open as new gel", while
+  // programmatic UI.load(files) calls default to 'new' without blocking headless automation.
+  async function load(files, mode = 'new') {
     files = [...(files.length != null ? files : [files])];
     if (!files.length) return;
     const proj = files.find(f => /\.gelfig$/i.test(f.name));
     if (proj) return openProject(proj);
+    if (mode === 'keep') return replaceWithAnnotations(files);
+    if (mode === 'prompt' && S() && App.hasUserAnnotations()) {
+      flushPending();
+      const choice = await askReplaceChoice(files);
+      if (!choice) return;
+      if (choice === 'keep') return replaceWithAnnotations(files);
+    }
     if (!await archiveCurrent()) return;
     // phones: very large camera photos are scaled to what a phone browser can draw (mobile.js)
     if (G.Mobile && G.Mobile.fitPhotos) files = await G.Mobile.fitPhotos(files);
@@ -96,14 +191,15 @@
     try { App.busy(true, L('正在打开项目…', 'Opening project…')); await App.openProject(await f.arrayBuffer()); toast(L('项目已打开', 'Project opened')); }
     catch (e) { alert(L('打开项目失败：', 'Could not open the project: ') + e.message); } finally { App.busy(false); }
   }
-  App.onDropFile = f => load([f]);
-  function bindFile(id) { $(id).addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) load(fs); }); }
-  bindFile('fileInput'); bindFile('fileInput2'); bindFile('fileInput3');
+  App.onDropFile = f => load([f], 'prompt');
+  function bindFile(id, mode = 'prompt') { $(id).addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) load(fs, mode); }); }
+  bindFile('fileInput', 'prompt'); bindFile('fileInput2', 'new'); bindFile('fileInput3', 'prompt');
+  bindFile('replaceImgInput', 'keep');
   $('projInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f); });
   $('imgChip').onclick = () => $('fileInput').click();
   const demoFile = () => new File([G.Demo.encodeTiff16(G.Demo.makeGel())], 'demo_gel.tif', { type: 'image/tiff' });
   const demoProteinFile = () => new File([G.Demo.encodeTiff16(G.Demo.makeProteinGel())], 'demo_protein_gel.tif', { type: 'image/tiff' });
-  $('btnDemo').onclick = () => load([demoFile()]);
+  $('btnDemo').onclick = () => load([demoFile()], 'new');
   // drop anywhere in the window
   let dragDepth = 0;
   window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
@@ -111,7 +207,7 @@
   window.addEventListener('dragover', e => e.preventDefault());
   window.addEventListener('drop', e => {
     e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
-    if (e.dataTransfer.files.length) load(e.dataTransfer.files);
+    if (e.dataTransfer.files.length) load(e.dataTransfer.files, 'prompt');
   });
   // Paste an image straight into the drop zone (⌘V / Ctrl+V after a screenshot or "Copy image").
   // Text fields keep their normal paste; a copied project or plain text is left alone.
@@ -134,7 +230,7 @@
     if (!files.length) files = [...(dt.files || [])].filter(f => /^(image\/|$)/.test(f.type));
     if (!files.length) return;
     e.preventDefault();
-    load(files.map((f, i) => f.name ? f : new File([f], pasteName(f, i), { type: f.type || 'image/png' })));
+    load(files.map((f, i) => f.name ? f : new File([f], pasteName(f, i), { type: f.type || 'image/png' })), e.isTrusted ? 'prompt' : 'new');
     toast(L('已粘贴图片', 'Image pasted'));
   });
 
@@ -188,6 +284,8 @@
     renderFavs(); renderExposures(); ladderStatus(); renderPresetCard();
     if (!$('presetDlg').classList.contains('hidden')) renderPresetLadders();
     if (pfSession && !$('preflightDlg').classList.contains('hidden')) renderPreflightSession();
+    if (rcSession && !$('replaceChoiceDlg').classList.contains('hidden')) renderReplaceChoiceLead();
+    if ($('reuseRecentMenu').open) renderReuseRecentMenu();
     if (S()) App.emit('change');
     else offerDraft();
   });
@@ -497,13 +595,33 @@
     $('spliceGap').value = y.spliceGapPt != null ? y.spliceGapPt : 1.5; $('spliceGapV').textContent = $('spliceGap').value + ' pt';
   }
 
-  /* ---------- 3 names (bulk) ---------- */
+  /* ---------- 3 names (bulk & reuse recent project) ---------- */
+  function prefillBulkNames() {
+    if (!S()) return;
+    const lanes = figLanes();
+    $('laneBulk').value = lanes.map(li => String(S().lanes[li].name || '').replace(/\n/g, ' ↵ ')).join('\n');
+    $('laneBulk').rows = Math.min(12, Math.max(3, lanes.length || 4));
+  }
   function applyBulk() {
-    const raw = $('laneBulk').value.replace(/\r/g, '').trim();
-    if (!raw) return;
-    let names = raw.includes('\t') ? raw.split(/\t|\n/) : raw.includes('\n') ? raw.split('\n') : raw.split(/[,，;；]/);
-    names = names.map(s => s.trim());
+    if (!S()) return;
+    const raw = $('laneBulk').value.replace(/\r/g, '');
     let lanes = figLanes();
+    if (!lanes.length) return;
+    const multiline = raw.includes('\n');
+    let names;
+    if (!raw.trim()) {
+      if (!lanes.some(li => S().lanes[li].name)) return;
+      names = lanes.map(() => '');
+    } else if (multiline) {
+      names = raw.split('\n').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+      if (names.length === lanes.length + 1 && names[names.length - 1] === '') names.pop();
+    } else if (raw.includes('\t')) {
+      names = raw.split('\t').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+    } else if (/[,，;；]/.test(raw)) {
+      names = raw.split(/[,，;；]/).map(s => s.replace(/\s*↵\s*/g, '\n').trim());
+    } else {
+      names = [raw.replace(/\s*↵\s*/g, '\n').trim()];
+    }
     // more names than lanes in the figure: widen the range to the right
     if (names.length > lanes.length) {
       const r = range(), extra = names.length - lanes.length;
@@ -512,11 +630,24 @@
         toast(L(`名称有 ${names.length} 个，出图范围已向右扩展 ${extra} 孔`, `${names.length} names given: the figure range was extended by ${extra} well${extra > 1 ? 's' : ''} to the right`));
       }
     }
-    lanes.forEach((li, k) => { if (k < names.length) S().lanes[li].name = names[k]; });
-    $('laneBulk').value = '';
-    App.commit();
-    const n = Math.min(names.length, lanes.length);
-    toast(L(`已填入 ${n} 个泳道名`, `Filled in ${n} lane name${n > 1 ? 's' : ''}`));
+    const markerSet = new Set((S().markers || []).map(m => m.lane));
+    const toRemember = [];
+    let changed = false, namedCount = 0;
+    lanes.forEach((li, k) => {
+      if (!multiline && k >= names.length) { if (S().lanes[li].name) namedCount++; return; }
+      const next = k < names.length ? names[k] : '';
+      const lane = S().lanes[li], prev = String(lane.name || '');
+      if (next) namedCount++;
+      if (next === prev) return; // preserve untouched lane's nameRuns and nameStyle
+      changed = true;
+      lane.name = next;
+      delete lane.nameRuns;
+      if (next && !(next === 'M' && markerSet.has(li))) toRemember.push(next);
+    });
+    if (toRemember.length) App.rememberLaneNames(toRemember);
+    if (changed) App.commit();
+    prefillBulkNames();
+    toast(L(`已更新泳道名（当前共 ${namedCount} 个命名泳道）`, `Updated lane names (${namedCount} named)`));
   }
   $('btnEditNames').onclick = () => {
     if (!S()) return;
@@ -524,14 +655,93 @@
     const lanes = figLanes(), i = lanes.find(i => !S().lanes[i].name.trim()) ?? lanes[0];
     if (i != null) G.FigEdit.openEd('lane', i);
   };
-  $('btnBulkNames').onclick = () => { $('figureNames').classList.toggle('hidden'); if (!$('figureNames').classList.contains('hidden')) $('laneBulk').focus(); };
+  $('btnBulkNames').onclick = () => {
+    if (!S()) return;
+    flushPending();
+    const opening = $('figureNames').classList.contains('hidden');
+    $('figureNames').classList.toggle('hidden', !opening);
+    if (opening) { prefillBulkNames(); $('laneBulk').focus(); }
+  };
   $('btnBulkClose').onclick = () => $('figureNames').classList.add('hidden');
   $('btnBulkApply').onclick = () => { if (S()) { applyBulk(); $('figureNames').classList.add('hidden'); } };
+  $('btnBulkCopy').onclick = async () => {
+    if (!S()) return;
+    const text = $('laneBulk').value || figLanes().map(li => S().lanes[li].name || '').join('\n');
+    let ok = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {}
+    }
+    if (!ok) {
+      try { $('laneBulk').focus(); $('laneBulk').select(); ok = document.execCommand('copy'); } catch (_) {}
+    }
+    toast(ok ? L('已复制当前泳道名', 'Copied current lane names') : L('请全选文本框后按 Ctrl/⌘+C 复制', 'Select all and press Ctrl/⌘+C to copy'));
+  };
+
+  let reuseToken = 0;
+  async function renderReuseRecentMenu() {
+    const host = $('reuseRecentList');
+    if (!host) return;
+    const token = ++reuseToken;
+    host.innerHTML = `<div class="reuse-empty">${L('正在读取最近项目…', 'Reading recent projects…')}</div>`;
+    const res = await (App.listRecentAnnotations ? App.listRecentAnnotations(12) : Promise.resolve({ unavailable: true, items: [] }));
+    if (token !== reuseToken) return;
+    if (res.unavailable) {
+      host.innerHTML = `<div class="reuse-empty">${L('当前浏览器限制了本地缓存（如无痕模式），暂时无法读取历史项目。您仍可通过顶部“文件 → 载入样式”复用已保存的标注文件。', 'Local browser history is unavailable (e.g. private browsing). You can still reuse saved annotations via File → Apply style.')}</div>`;
+      placeFigureMenusSoon();
+      return;
+    }
+    if (!res.items.length) {
+      host.innerHTML = `<div class="reuse-empty">${L('还没有可复用的历史项目标注。填好一张胶图的泳道名后会自动记录，下次做新胶点这里即可一键套用。', 'No recent annotated projects yet. Once you label a gel, it is cached automatically and can be reused here in one click.')}</div>`;
+      placeFigureMenusSoon();
+      return;
+    }
+    const fmtTime = ts => {
+      if (!Number.isFinite(ts)) return '';
+      const d = new Date(ts);
+      return d.toLocaleDateString(G.I18N.lang === 'en' ? 'en' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+    host.innerHTML = res.items.map(it => {
+      const preview = it.previewNames.length
+        ? it.previewNames.join(' · ') + (it.namedCount > it.previewNames.length ? ` … (+${it.namedCount - it.previewNames.length})` : '')
+        : L('无泳道名（含分组/条件/Marker 设置）', 'No lane names (groups / conditions / marker)');
+      const tags = [
+        it.gelType === 'protein' ? L('蛋白胶', 'Protein') : L('DNA 胶', 'DNA'),
+        L(`${it.laneCount} 道`, `${it.laneCount} lanes`)
+      ];
+      if (it.groupCount) tags.push(L(`${it.groupCount} 个分组`, `${it.groupCount} group${it.groupCount > 1 ? 's' : ''}`));
+      if (it.condCount) tags.push(L(`${it.condCount} 行条件`, `${it.condCount} cond.`));
+      if (it.markerName) tags.push(it.markerName.replace(/\s*\([^)]*\)$/, ''));
+      return `<button type="button" class="reuse-item" data-reuse-proj="${esc(it.projectId)}">
+        <span class="reuse-item-top"><span class="reuse-item-name">${esc(it.projectName)}</span><span class="reuse-item-meta">${esc(fmtTime(it.savedAt))}</span></span>
+        <span class="reuse-item-preview">${esc(preview)}</span>
+        <span class="reuse-item-tags">${esc(tags.join(' · '))}</span>
+      </button>`;
+    }).join('');
+    host.querySelectorAll('[data-reuse-proj]').forEach(btn => btn.onclick = async () => {
+      try {
+        flushPending();
+        const r = await App.applyHistoryAnnotations(btn.dataset.reuseProj);
+        $('reuseRecentMenu').open = false;
+        toast(L(
+          `已沿用「${r.projectName}」的泳道名与标注（当前裁切与泳道线未改动，Ctrl+Z 可撤销）`,
+          `Applied annotations from “${r.projectName}” (crop and lane lines unchanged; Ctrl+Z undoes)`
+        ), 4200);
+      } catch (err) {
+        toast(L('套用失败：', 'Could not apply: ') + err.message, 4200);
+      }
+    });
+    placeFigureMenusSoon();
+  }
+  $('reuseRecentMenu').addEventListener('toggle', () => {
+    if ($('reuseRecentMenu').open) renderReuseRecentMenu();
+  });
+
+  const FIGURE_MENUS = ['figureTextMenu', 'laneAngleMenu', 'reuseRecentMenu'];
   function placeFigureMenus(){
     const v=window.visualViewport,x=(v?.offsetLeft||0)+8,y=(v?.offsetTop||0)+8;
     // visualViewport can report the previous width for a frame during phone resizing.
     const w=Math.max(16,Math.min(v?.width||innerWidth,innerWidth-x+8)),h=Math.max(16,Math.min(v?.height||innerHeight,innerHeight-y+8));
-    ['figureTextMenu','laneAngleMenu'].forEach(id=>{
+    FIGURE_MENUS.forEach(id=>{
       if(!$(id).open)return;const field=$(id).querySelector('.figure-text-fields'),a=$(id).querySelector('summary').getBoundingClientRect();
       field.style.maxHeight=Math.max(40,h-16)+'px';const r=field.getBoundingClientRect();
       field.style.left=E.clamp(a.right-r.width,x,Math.max(x,x+w-r.width-16))+'px';
@@ -542,7 +752,7 @@
    * placement may still see the old width and leave the menu hanging off a phone screen. Place again
    * once the new layout is live; the repeat is a no-op on a settled page. */
   const placeFigureMenusSoon=()=>{placeFigureMenus();requestAnimationFrame(placeFigureMenus);setTimeout(placeFigureMenus,80);};
-  ['figureTextMenu','laneAngleMenu'].forEach(id=>{
+  FIGURE_MENUS.forEach(id=>{
     // Watch the `open` attribute, not just `toggle`: toggle is a queued task, so a menu opened and
     // measured in the same tick (a phone rotating into the figure view, say) keeps its stale spot.
     new MutationObserver(placeFigureMenusSoon).observe($(id),{attributes:true,attributeFilter:['open']});
@@ -594,10 +804,17 @@
     $('markerLibDlg').classList.add('hidden');libraryState=null;libraryMarkers=[];$('favApplyBar')?.classList.add('hidden');
     if(restore){const target=libraryFocus?.isConnected&&libraryFocus.getClientRects().length?libraryFocus:$('btnMarkerLib');target.focus({preventScroll:true});}libraryFocus=null;
   }
+  function syncLibraryTargetSelect(keepVal = true) {
+    const sel = $('customApplyTarget'); if (!sel) return;
+    const prev = keepVal ? sel.value : '';
+    sel.innerHTML = `<option value="">${L('仅保存到库，不改变当前图', 'Library only — keep the figure unchanged')}</option>`
+      + libraryMarkers.map((m, i) => `<option value="${i}">${L('泳道', 'Lane')} ${m.lane + 1} · ${esc(G.Ladders.get(m.ladderId)?.name || m.ladderId)}</option>`).join('');
+    if (prev !== '' && libraryMarkers[+prev]) sel.value = prev;
+  }
   function openMarkerLibrary(mi=null,anchor,tab=null){
     const trigger=anchor||document.activeElement;
     flushPending();libraryState=S();libraryMarkers=S()?.markers.slice()||[];libraryFocus=trigger;
-    $('customApplyTarget').innerHTML=`<option value="">${L('仅保存到库，不改变当前图','Library only — keep the figure unchanged')}</option>`+libraryMarkers.map((m,i)=>`<option value="${i}">${L('泳道','Lane')} ${m.lane+1} · ${esc(G.Ladders.get(m.ladderId)?.name||m.ladderId)}</option>`).join('');
+    syncLibraryTargetSelect(false);
     $('customApplyTarget').value=mi!=null&&libraryMarkers[mi]?String(mi):'';
     $('btnSaveLadder').textContent=mi!=null&&libraryMarkers[mi]?L(`保存并用于泳道 ${libraryMarkers[mi].lane+1}`,`Save and use in lane ${libraryMarkers[mi].lane+1}`):L('保存到库','Save to library');
     $('customLadderAdv').open=mi!=null||tab==='custom';if(tab==='fav')$('favAdv').open=true;$('favApplyBar')?.classList.add('hidden');
@@ -683,6 +900,24 @@
     }
     if (btn) btn.classList.toggle('hidden', !(S() && mine.length));
   }
+  function deleteCustomLadder(id) {
+    const lad = id && G.Ladders.get(id);
+    if (!lad || !lad.custom) return null;
+    const nm = lad.name;
+    G.Ladders.removeCustom(id);
+    const res = App.purgeDeletedLadder(id);
+    renderFavs();
+    renderPresetCard();
+    if (!$('presetDlg').classList.contains('hidden')) renderPresetLadders();
+    if (!$('markerLibDlg').classList.contains('hidden')) syncLibraryTargetSelect(true);
+    if (S() && !res.replacedCount) renderMarkers();
+    const shortFb = (res.fallbackName || '').replace(/\s*\([^)]*\)$/, '');
+    toast(res.replacedCount
+      ? L(`已删除自定义 Marker「${nm}」；泳道 ${res.lanes.join('、')} 已自动切换为「${shortFb}」（Ctrl+Z 可撤销）`,
+          `Deleted custom Marker “${nm}”; lane${res.lanes.length > 1 ? 's' : ''} ${res.lanes.join(', ')} switched to “${shortFb}” (Ctrl+Z to undo)`)
+      : L(`已删除自定义 Marker「${nm}」`, `Deleted custom Marker “${nm}”`), res.replacedCount ? 4600 : 2800);
+    return Object.assign({ deleted: true, name: nm }, res);
+  }
   function renderFavs() {
     const kind = App.gelKind();
     const mine = G.Ladders.favoritesOf(kind);
@@ -702,13 +937,10 @@
       G.Ladders.toggleFavorite(b.dataset.fav); renderFavs(); if (S()) { renderMarkers(); $('favApplyBar')?.classList.remove('hidden'); }
     });
     const custom = G.Ladders.all(kind).filter(l => l.custom);
-    $('customList').innerHTML = custom.map(l => `<div class="item"><span style="flex:1">${esc(l.name)} <span class="h3-note">${L(`${l.sizes.length} 条`, `${l.sizes.length} bands`)}</span></span><button class="x" data-cdel="${l.id}" title="${L('删除', 'Delete')}">×</button></div>`).join('');
-    $('customList').querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => {
-      const used = S() && S().markers.some(m => m.ladderId === b.dataset.cdel);
-      if (used) { toast(L('当前图正在使用这个型号，先给 Marker 换一个型号再删除', 'This ladder is in use; choose another ladder for the marker first')); return; }
-      if (!confirm(L('删除这个自定义 Ladder？', 'Delete this custom ladder?'))) return;
-      G.Ladders.removeCustom(b.dataset.cdel); renderFavs(); if (S()) renderMarkers();
-    });
+    $('customList').innerHTML = custom.length
+      ? custom.map(l => `<div class="item"><span style="flex:1">${esc(l.name)} <span class="h3-note">${L(`${l.sizes.length} 条`, `${l.sizes.length} bands`)}</span></span><button type="button" class="x" data-cdel="${esc(l.id)}" aria-label="${esc(L('删除自定义型号', 'Delete custom ladder'))}" title="${esc(L('直接删除此自定义型号', 'Delete this custom ladder'))}">×</button></div>`).join('')
+      : `<p class="hint" style="margin:6px 2px">${L('当前类型暂无已保存的自定义型号', 'No custom ladders saved for this gel type')}</p>`;
+    $('customList').querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => deleteCustomLadder(b.dataset.cdel));
   }
   renderFavs();
 
@@ -875,12 +1107,14 @@
       $('presetLadderList').innerHTML = list.map(l => {
         const on = G.Ladders.isFavorite(l.id);
         const tag = l.custom ? `<span class="tag ok">${L('自定义', 'Custom')}</span>` : `<span class="tag">${l.sizes.length}</span>`;
-        return `<div class="item fav-row${on ? ' on' : ''}"><label style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" data-pfav="${esc(l.id)}"${on ? ' checked' : ''}><span class="fav-name">${esc(l.name)}</span></label>${tag}<button type="button" class="btn sm ghost preset-fork-btn" data-pfork="${esc(l.id)}" title="${L('复制它的条带再增删修改', 'Copy its bands and tweak')}">${L('改几条带', 'Customise')}</button></div>`;
+        const delBtn = l.custom ? `<button type="button" class="preset-del-btn" data-pdelcustom="${esc(l.id)}" aria-label="${esc(L('删除自定义型号', 'Delete custom ladder'))}" title="${esc(L('删除此自定义 Marker', 'Delete this custom Marker'))}">×</button>` : '';
+        return `<div class="item fav-row${on ? ' on' : ''}"><label style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" data-pfav="${esc(l.id)}"${on ? ' checked' : ''}><span class="fav-name">${esc(l.name)}</span></label>${tag}<button type="button" class="btn sm ghost preset-fork-btn" data-pfork="${esc(l.id)}" title="${L('复制它的条带再增删修改', 'Copy its bands and tweak')}">${L('改几条带', 'Customise')}</button>${delBtn}</div>`;
       }).join('');
       $('presetLadderList').querySelectorAll('[data-pfav]').forEach(cb => cb.onchange = () => {
         G.Ladders.toggleFavorite(cb.dataset.pfav); renderPresetLadders(); renderFavs(); renderPresetCard();
       });
       $('presetLadderList').querySelectorAll('[data-pfork]').forEach(btn => btn.onclick = () => forkLadderToCustom(btn.dataset.pfork));
+      $('presetLadderList').querySelectorAll('[data-pdelcustom]').forEach(btn => btn.onclick = () => deleteCustomLadder(btn.dataset.pdelcustom));
     }
     $('presetSingleBand').placeholder = presetKind === 'protein'
       ? L('其他大小（输一个数按回车），如 43 或 135', 'Other size (type one number + Enter), e.g. 43 or 135')
@@ -1351,6 +1585,7 @@
     $('stLayout').textContent = `${App.gelWidthMm()} mm · ${y.fontPt} pt`;
     $('imgChipName').textContent = st.file.name;
     $('imgChip').title = `${App.src.w} × ${App.src.h} px · ${st.file.bits}-bit${st.file.dpi ? ' · ' + Math.round(st.file.dpi) + ' dpi' : ''}` + L('（点击更换图片）', ' (click to replace)');
+    if ($('menuReplaceKeep')) $('menuReplaceKeep').classList.toggle('hidden', !st);
     $('btnUndo').disabled = App.hist.length < 2; $('btnRedo').disabled = !App.future.length;
     drawHisto();
   }
@@ -1439,11 +1674,14 @@
     if (favKind !== App.gelKind()) { favKind = App.gelKind(); renderFavs(); }
   }
 
+  let lastSrcDim = '';
   App.on(what => {
-    if(what==='loaded'){closeMarkerLibrary(false);closePresetDialog(false);for(const id of ['rotationFine','contrastManual','gammaControls','gelDetectionDetails'])$(id).open=false;clearImageGrid();}
+    if(what==='loaded'){if(rcSession)rcSession.close(null);closeMarkerLibrary(false);closePresetDialog(false);$('reuseRecentMenu').open=false;for(const id of ['rotationFine','contrastManual','gammaControls','gelDetectionDetails'])$(id).open=false;clearImageGrid();}
     else if(what==='change'&&!$('markerLibDlg').classList.contains('hidden')&&(S()!==libraryState||libraryMarkers.some(m=>!S()?.markers.includes(m))))closeMarkerLibrary(false);
     if (!S()) return;
+    const curDim = App.src ? `${App.src.w}x${App.src.h}` : '';
     if (what === 'loaded') {
+      lastSrcDim = curDim;
       $('figureTools').classList.remove('hidden'); $('figureNames').classList.add('hidden');
       requestAnimationFrame(() => { G.Editor.resize(); G.Editor.fitCrop(); });
       $('emptyState').classList.add('hidden'); $('draftBox').classList.add('hidden'); $('sections').classList.remove('hidden');
@@ -1463,13 +1701,22 @@
     }
     if (what === 'refresh') { livePreview(); return; }
     clearTimeout(liveTimer);
- if (what === 'select') { renderLanes(); renderAnno(); return; }
+    if (what === 'select') { renderLanes(); renderAnno(); return; }
+    if (curDim && lastSrcDim && curDim !== lastSrcDim) {
+      lastSrcDim = curDim;
+      histCache = null;
+      requestAnimationFrame(() => { G.Editor.resize(); G.Editor.fitCrop(); });
+    } else if (curDim) {
+      lastSrcDim = curDim;
+    }
+    renderExposures();
+    if (!$('figureNames').classList.contains('hidden') && document.activeElement !== $('laneBulk')) prefillBulkNames();
     syncControls(); renderPanel(); updateStatus(); updatePreview();
   });
   window.addEventListener('resize', () => { if (S()) { updatePreview(); drawHisto(); } });
 
   G.UI = {
-    toast, updatePreview, figLanes, range, esc, markerUnitOptions, openMarkerLibrary, openPresetDialog, bindMarkerDialog, flushPending, archiveCurrent, offerDraft, ladderOptions, lastFig: () => lastFig, preflight, renderExposures, openProject, load, isPhone, phoneMq,
+    toast, updatePreview, figLanes, range, esc, markerUnitOptions, openMarkerLibrary, openPresetDialog, bindMarkerDialog, deleteCustomLadder, flushPending, archiveCurrent, offerDraft, ladderOptions, lastFig: () => lastFig, preflight, renderExposures, openProject, load, replaceWithAnnotations, isPhone, phoneMq,
     figZoom: () => figZoom,
     setFigZoom(z) { figZoom = z; if (S()) updatePreview(); }
   };

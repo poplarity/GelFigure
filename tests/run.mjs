@@ -36,10 +36,13 @@ import { imageControlChecks } from './image-controls.mjs';
 import { cropLaneResetChecks } from './crop-lane-reset.mjs';
 import { markerGuidanceChecks } from './marker-guidance.mjs';
 import { insetDpiUxChecks } from './inset-dpi-ux.mjs';
+import { reuseLanesMarkerChecks } from './reuse-lanes-marker-delete.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = name => (process.argv.find(a => a.startsWith(`--${name}=`)) || '').split('=')[1];
 const browsers = (arg('browser') || 'chromium,firefox,webkit').split(',').filter(Boolean);
+const suitesArg = (arg('suite') || '').split(',').map(s => s.trim()).filter(Boolean);
+const wantSuite = id => !suitesArg.length || suitesArg.includes(id);
 const channel = arg('channel');   // e.g. msedge to use an installed Edge instead of Playwright's Chromium
 const ENGINES = { chromium, firefox, webkit };
 
@@ -116,52 +119,40 @@ async function runIn(name, base) {
   const fail = (what, detail) => { out.ok = false; out.results.push(['FAIL', what, detail]); };
   const pass = what => out.results.push(['ok', what]);
   const browser = await ENGINES[name].launch(channel && name === 'chromium' ? { channel } : {});
+  const runSuite = async (id, fn) => {
+    if (!wantSuite(id)) return;
+    const res = await fn();
+    out.results.push(...res);
+    if (res.some(r => r[0] === 'FAIL')) out.ok = false;
+  };
   try {
-    const startup = await startupChecks(browser, base, ROOT);
-    out.results.push(...startup);
-    if (startup.some(r => r[0] === 'FAIL')) out.ok = false;
-    const mobile = await mobileChecks(browser, base, name);
-    out.results.push(...mobile);
-    if (mobile.some(r => r[0] === 'FAIL')) out.ok = false;
-    const pptx = await pptxChecks(browser, base, ROOT, name);
-    out.results.push(...pptx);
-    if (pptx.some(r => r[0] === 'FAIL')) out.ok = false;
-    const fonts = await fontChecks(browser, base, ROOT, name);
-    out.results.push(...fonts);
-    if (fonts.some(r => r[0] === 'FAIL')) out.ok = false;
-    const headers = await unitHeaderChecks(browser, base, ROOT, name);
-    out.results.push(...headers);
-    if (headers.some(r => r[0] === 'FAIL')) out.ok = false;
-    const colour = await colourChecks(browser, base, ROOT, name);
-    out.results.push(...colour);
-    if (colour.some(r => r[0] === 'FAIL')) out.ok = false;
-    const history = await historyChecks(browser, base, ROOT, name);
-    out.results.push(...history);
-    if (history.some(r => r[0] === 'FAIL')) out.ok = false;
-    const ladderCache = await ladderCacheChecks(browser, base, ROOT);
-    out.results.push(...ladderCache);
-    if (ladderCache.some(r => r[0] === 'FAIL')) out.ok = false;
-    const workflow = await workflowChecks(browser, base, ROOT, name);
-    out.results.push(...workflow);
-    if (workflow.some(r => r[0] === 'FAIL')) out.ok = false;
-    const layout = await layoutControlChecks(browser, base, ROOT, name);
-    out.results.push(...layout);
-    if (layout.some(r => r[0] === 'FAIL')) out.ok = false;
-    const nameFormats=await nameFormatChecks(browser,base,ROOT,name);out.results.push(...nameFormats);if(nameFormats.some(r=>r[0]==='FAIL'))out.ok=false;
-    const support=await exportSupportChecks(browser,base);out.results.push(...support);if(support.some(r=>r[0]==='FAIL'))out.ok=false;
-    const feedback=await feedbackChecks(browser,base,ROOT,name);out.results.push(...feedback);if(feedback.some(r=>r[0]==='FAIL'))out.ok=false;
-    const arrowSpacing=await arrowSpacingChecks(browser,base,ROOT,name);out.results.push(...arrowSpacing);if(arrowSpacing.some(r=>r[0]==='FAIL'))out.ok=false;
-    const annotationColours=await annotationColourChecks(browser,base,ROOT,name);out.results.push(...annotationColours);if(annotationColours.some(r=>r[0]==='FAIL'))out.ok=false;
-    const updates=await updateChecks(browser,base,ROOT,name);out.results.push(...updates);if(updates.some(r=>r[0]==='FAIL'))out.ok=false;
-    const figureOrder=await figureOrderChecks(browser,base,ROOT,name);out.results.push(...figureOrder);if(figureOrder.some(r=>r[0]==='FAIL'))out.ok=false;
-    const p0p1=await p0p1Checks(browser,base,ROOT,name);out.results.push(...p0p1);if(p0p1.some(r=>r[0]==='FAIL'))out.ok=false;
-    const proteinFeedback=await proteinFeedbackChecks(browser,base);out.results.push(...proteinFeedback);if(proteinFeedback.some(r=>r[0]==='FAIL'))out.ok=false;
-    const devAudit=await devAuditChecks(browser,base,ROOT,name);out.results.push(...devAudit);if(devAudit.some(r=>r[0]==='FAIL'))out.ok=false;
-    const simplified=await markerSimplifyChecks(browser,base,ROOT,name);out.results.push(...simplified);if(simplified.some(r=>r[0]==='FAIL'))out.ok=false;
-    const imageControls=await imageControlChecks(browser,base,ROOT,name);out.results.push(...imageControls);if(imageControls.some(r=>r[0]==='FAIL'))out.ok=false;
-    const cropReset=await cropLaneResetChecks(browser,base,ROOT,name);out.results.push(...cropReset);if(cropReset.some(r=>r[0]==='FAIL'))out.ok=false;
-    const guidance=await markerGuidanceChecks(browser,base,ROOT,name);out.results.push(...guidance);if(guidance.some(r=>r[0]==='FAIL'))out.ok=false;
-    const insetDpiUx=await insetDpiUxChecks(browser,base,ROOT,name);out.results.push(...insetDpiUx);if(insetDpiUx.some(r=>r[0]==='FAIL'))out.ok=false;
+    await runSuite('startup', () => startupChecks(browser, base, ROOT));
+    await runSuite('mobile', () => mobileChecks(browser, base, name));
+    await runSuite('pptx', () => pptxChecks(browser, base, ROOT, name));
+    await runSuite('fonts', () => fontChecks(browser, base, ROOT, name));
+    await runSuite('unit-header', () => unitHeaderChecks(browser, base, ROOT, name));
+    await runSuite('colour', () => colourChecks(browser, base, ROOT, name));
+    await runSuite('history', () => historyChecks(browser, base, ROOT, name));
+    await runSuite('ladder-cache', () => ladderCacheChecks(browser, base, ROOT));
+    await runSuite('workflow', () => workflowChecks(browser, base, ROOT, name));
+    await runSuite('layout-controls', () => layoutControlChecks(browser, base, ROOT, name));
+    await runSuite('name-format', () => nameFormatChecks(browser, base, ROOT, name));
+    await runSuite('export-support', () => exportSupportChecks(browser, base));
+    await runSuite('feedback', () => feedbackChecks(browser, base, ROOT, name));
+    await runSuite('arrow-spacing', () => arrowSpacingChecks(browser, base, ROOT, name));
+    await runSuite('annotation-colours', () => annotationColourChecks(browser, base, ROOT, name));
+    await runSuite('updates', () => updateChecks(browser, base, ROOT, name));
+    await runSuite('figure-order', () => figureOrderChecks(browser, base, ROOT, name));
+    await runSuite('p0-p1', () => p0p1Checks(browser, base, ROOT, name));
+    await runSuite('protein-feedback', () => proteinFeedbackChecks(browser, base));
+    await runSuite('dev-audit', () => devAuditChecks(browser, base, ROOT, name));
+    await runSuite('marker-simplify', () => markerSimplifyChecks(browser, base, ROOT, name));
+    await runSuite('image-controls', () => imageControlChecks(browser, base, ROOT, name));
+    await runSuite('crop-lane-reset', () => cropLaneResetChecks(browser, base, ROOT, name));
+    await runSuite('marker-guidance', () => markerGuidanceChecks(browser, base, ROOT, name));
+    await runSuite('inset-dpi-ux', () => insetDpiUxChecks(browser, base, ROOT, name));
+    await runSuite('reuse-lanes-marker', () => reuseLanesMarkerChecks(browser, base, ROOT, name));
+    if (wantSuite('ui')) {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 960 } });
     const watch = page => {
       const errs = [];
@@ -220,6 +211,8 @@ async function runIn(name, base) {
       r.lanes.length === 11 && r.markers.length === 1 ? pass('Chinese UI + demo detection') : fail('Chinese UI + demo detection', JSON.stringify(r).slice(0, 300));
       if (errs.length) fail('Chinese UI page errors', errs.join(' | '));
       await page.close();
+    }
+    await ctx.close();
     }
   } catch (e) {
     fail('runner', e.message);

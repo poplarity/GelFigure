@@ -117,17 +117,32 @@
     if(!validModelTarget()){closeModel(false);return;}
     const m=modelTarget.marker,kind=modelTarget.kind,query=$('markerModelSearch').value,scroll=keepScroll===true?$('markerModelResults').scrollTop:0;
     const all=G.Ladders.ordered(kind).filter(l=>modelMatches(l,query));
-    if(!all.some(l=>l.id===modelCandidate))modelCandidate=all[0]?.id||'';
+    if(!all.some(l=>l.id===modelCandidate))modelCandidate=all.some(l=>l.id===m.ladderId)?m.ladderId:(all[0]?.id||'');
     $('markerModelTarget').textContent=L(`修改泳道 ${m.lane+1} 的 Marker；其他泳道不变`,`Editing the Marker in lane ${m.lane+1}; other lanes stay unchanged`);
     $('markerModelHint').textContent=L('选择仅预览；点“应用并识别”后才更新当前泳道。点右侧 ☆ 可星标为常用，以后优先用它识别 Marker 泳道。','Selecting previews only. Apply and detect updates this lane. Click ☆ to star common ladders for automatic lane priority.');
-    $('markerModelResults').innerHTML=all.length?all.map(l=>{const fav=G.Ladders.isFavorite(l.id);return `<div class="marker-model-row"><button type="button" data-model-id="${l.id}" aria-pressed="${l.id===modelCandidate}" class="marker-model-result${l.id===modelCandidate?' selected':''}"><span>${esc(l.name)}</span><small>${fav?'★ ':''}${L(`${l.sizes.length} 条带`,`${l.sizes.length} bands`)} · ${kind==='protein'?'kDa':'bp'}${l.id===m.ladderId?' · '+L('当前','Current'):''}</small></button><button type="button" class="marker-star-btn" data-star-id="${l.id}" aria-pressed="${fav}" aria-label="${fav?L('取消星标常用','Remove from starred'):L('星标为常用','Star as common')}" title="${fav?L('取消星标常用','Remove from starred'):L('星标为常用（自动识别优先使用）','Star as common (prioritised in detection)')}">${fav?'★':'☆'}</button></div>`;}).join(''):`<p class="marker-model-empty">${L('没有找到型号。试试品牌或货号，也可添加自定义型号。','No matching ladder. Try a brand or catalogue number, or add a custom ladder.')}</p>`;
+    const handleDeleteCustomModel=id=>{
+      const target=G.Ladders.get(id);
+      if(!target||!target.custom)return;
+      UI.deleteCustomLadder(id);
+      if(!validModelTarget())return;
+      if(modelCandidate===id)modelCandidate=modelTarget.marker.ladderId||'';
+      renderModels(true);
+      ($('markerModelResults').querySelector(`[data-model-id="${modelCandidate}"]`)||$('markerModelSearch'))?.focus({preventScroll:true});
+    };
+    $('markerModelResults').innerHTML=all.length?all.map(l=>{
+      const fav=G.Ladders.isFavorite(l.id);
+      const delBtn=l.custom?`<button type="button" class="marker-del-btn" data-del-custom="${esc(l.id)}" aria-label="${esc(L('删除自定义型号','Delete custom ladder'))}" title="${esc(L('删除此自定义 Marker','Delete this custom Marker'))}">×</button>`:'';
+      return `<div class="marker-model-row"><button type="button" data-model-id="${esc(l.id)}" aria-pressed="${l.id===modelCandidate}" class="marker-model-result${l.id===modelCandidate?' selected':''}"><span>${esc(l.name)}</span><small>${fav?'★ ':''}${l.custom?L('自定义 · ','Custom · '):''}${L(`${l.sizes.length} 条带`,`${l.sizes.length} bands`)} · ${kind==='protein'?'kDa':'bp'}${l.id===m.ladderId?' · '+L('当前','Current'):''}</small></button><button type="button" class="marker-star-btn" data-star-id="${esc(l.id)}" aria-pressed="${fav}" aria-label="${fav?L('取消星标常用','Remove from starred'):L('星标为常用','Star as common')}" title="${fav?L('取消星标常用','Remove from starred'):L('星标为常用（自动识别优先使用）','Star as common (prioritised in detection)')}">${fav?'★':'☆'}</button>${delBtn}</div>`;
+    }).join(''):`<p class="marker-model-empty">${L('没有找到型号。试试品牌或货号，也可添加自定义型号。','No matching ladder. Try a brand or catalogue number, or add a custom ladder.')}</p>`;
     $('markerModelResults').querySelectorAll('[data-model-id]').forEach(btn=>btn.onclick=()=>{modelCandidate=btn.dataset.modelId;renderModels(true);$('markerModelResults').querySelector(`[data-model-id="${modelCandidate}"]`)?.focus({preventScroll:true});});
     $('markerModelResults').querySelectorAll('[data-star-id]').forEach(btn=>btn.onclick=()=>{G.Ladders.toggleFavorite(btn.dataset.starId);renderModels(true);$('markerModelResults').querySelector(`[data-star-id="${btn.dataset.starId}"]`)?.focus({preventScroll:true});});
+    $('markerModelResults').querySelectorAll('[data-del-custom]').forEach(btn=>btn.onclick=e=>{e.stopPropagation();handleDeleteCustomModel(btn.dataset.delCustom);});
     $('markerModelResults').scrollTop=scroll;
     const lad=G.Ladders.get(modelCandidate);
     $('markerModelApply').disabled=!lad;
-    $('markerModelPreview').innerHTML=lad?`<h4>${esc(lad.name)}</h4><p class="hint">${L('从大到小','Largest to smallest')} · ${kind==='protein'?'kDa':'bp'}</p><div class="model-size-chips">${lad.sizes.map(bp=>`<span class="${(lad.ref||[]).includes(bp)?'reference':''}">${bp}${(lad.ref||[]).includes(bp)?' ★':''}</span>`).join('')}</div><p class="hint">${L('★ 为厂家标明的参考带；实际位置需对照原图。','★ marks manufacturer reference bands; check actual positions on your gel.')}</p><button class="btn sm" id="markerModelFavorite">${G.Ladders.isFavorite(lad.id)?L('★ 已星标为常用','★ Starred as common'):L('☆ 星标为常用','☆ Star as common')}</button><p class="hint">${L('星标后，导入或重新识别时将优先用它查找 Marker 泳道。','Starred ladders are checked first to identify marker lanes.')}</p>`:`<p class="hint">${L('可在库管理中添加自定义条带大小。','Custom band sizes can be added in the marker library.')}</p>`;
+    $('markerModelPreview').innerHTML=lad?`<h4>${esc(lad.name)}</h4><p class="hint">${L('从大到小','Largest to smallest')} · ${kind==='protein'?'kDa':'bp'}${lad.custom?' · '+L('自定义型号','Custom ladder'):''}</p><div class="model-size-chips">${lad.sizes.map(bp=>`<span class="${(lad.ref||[]).includes(bp)?'reference':''}">${bp}${(lad.ref||[]).includes(bp)?' ★':''}</span>`).join('')}</div><p class="hint">${L('★ 为厂家标明的参考带；实际位置需对照原图。','★ marks manufacturer reference bands; check actual positions on your gel.')}</p><div class="marker-preview-actions"><button type="button" class="btn sm" id="markerModelFavorite">${G.Ladders.isFavorite(lad.id)?L('★ 已星标为常用','★ Starred as common'):L('☆ 星标为常用','☆ Star as common')}</button>${lad.custom?`<button type="button" class="btn sm danger" id="markerModelDeleteCustom">${L('删除此型号','Delete ladder')}</button>`:''}</div><p class="hint">${L('星标后，导入或重新识别时将优先用它查找 Marker 泳道。','Starred ladders are checked first to identify marker lanes.')}</p>`:`<p class="hint">${L('可在库管理中添加自定义条带大小。','Custom band sizes can be added in the marker library.')}</p>`;
     if($('markerModelFavorite'))$('markerModelFavorite').onclick=()=>{G.Ladders.toggleFavorite(lad.id);renderModels(true);$('markerModelFavorite')?.focus();};
+    if($('markerModelDeleteCustom'))$('markerModelDeleteCustom').onclick=()=>handleDeleteCustomModel(lad.id);
   }
   function chooseModel(mi,anchor){
     const marker=S()?.markers[mi];if(!marker)return;

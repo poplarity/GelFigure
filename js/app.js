@@ -7,6 +7,8 @@
   const E = G.Engine, L = G.L;
   const SAT = 0.998;
   const PREF_KEY = 'gelfig.prefs';
+  const RECENT_NAMES_KEY = 'gelfig.recentLaneNames';
+  const RECENT_NAMES_MAX = 50;
 
   const defaultStyle = () => ({
     gelWidthMm: 45, autoWidth: true, mmPerLane: 5.5, fontFamily: 'Arial', fontPt: 7, fontWeight: 400, lineWidthPt: 0.5, labelAngle: 'auto', laneItalic:false,laneNumbers: false, frame: false,
@@ -47,7 +49,68 @@
     listeners: [],
     hist: [], future: [],
     selLane: -1, selArrow: -1,
+    _installedSha: null,
   };
+
+  // In-session media cache & parallel undo metadata so replacing an image or deleting an in-use
+  // custom ladder remains cleanly undoable without bloating serialised App.S snapshots.
+  const mediaCache = new Map();
+  let histExtra = [], futureExtra = [], pendingRemovedLadders = [];
+  function registerMedia(sha) {
+    if (!sha || !App.rawSrc || !App.srcBuffer) return;
+    mediaCache.set(sha, {
+      rawSrc: App.rawSrc, rawRGB: App.rawRGB, srcBuffer: App.srcBuffer,
+      colorStats: App._colorStats || null, loadWarnings: (App.loadWarnings || []).slice()
+    });
+    App._installedSha = sha;
+  }
+  function resetSessionMedia() {
+    mediaCache.clear();
+    histExtra = []; futureExtra = []; pendingRemovedLadders = [];
+    App._installedSha = null;
+  }
+  function captureExtra() {
+    const S = App.S;
+    if (!S) return null;
+    const removed = pendingRemovedLadders.length ? pendingRemovedLadders.splice(0) : null;
+    return {
+      sha256: S.file && S.file.sha256 ? S.file.sha256 : null,
+      exposures: App.exposures ? App.exposures.map(e => Object.assign({}, e)) : null,
+      expIdx: App.exposures ? App.expIdx : null,
+      initial: App.initial || null,
+      projectId: App.projectId || null,
+      projectName: App.projectName || '',
+      ladders: G.Ladders.defsFor((S.markers || []).map(m => m.ladderId)),
+      ...(removed ? { removedLadders: removed } : {})
+    };
+  }
+  function applyExtra(extra) {
+    if (extra) {
+      if (Array.isArray(extra.removedLadders)) extra.removedLadders.forEach(id => G.Ladders.removeCustom(id));
+      (extra.ladders || []).forEach(d => G.Ladders.importDef(d));
+      App.exposures = extra.exposures ? extra.exposures.map(e => Object.assign({}, e)) : null;
+      App.expIdx = extra.exposures ? extra.expIdx : null;
+      if (extra.initial) App.initial = extra.initial;
+      if (extra.projectId && extra.projectId !== App.projectId) {
+        App.projectId = extra.projectId;
+        App.projectName = extra.projectName || '';
+      }
+    }
+    const sha = App.S && App.S.file && App.S.file.sha256;
+    if (sha && App._installedSha !== sha && mediaCache.has(sha)) {
+      const m = mediaCache.get(sha);
+      App.rawSrc = m.rawSrc;
+      App.rawRGB = m.rawRGB;
+      App.srcBuffer = m.srcBuffer;
+      App._colorStats = m.colorStats;
+      App.loadWarnings = (m.loadWarnings || []).slice();
+      App._installedSha = sha;
+      App._srcFor = -1;
+      App.rot = null; App.satCanvas = null; App._display = null; App._clipKey = null; App._colourBg = null;
+    }
+    App.ensureSrc();
+    App.ensureRot();
+  }
 
   function prefs() { try { return JSON.parse(G.PrefStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function savePrefs() {
@@ -189,9 +252,12 @@
     App._colorStats = img.colorStats || null;
     App.gelDetection = null;
     App.hist = []; App.future = [];
+    histExtra = []; futureExtra = [];
+    registerMedia(input.sha256);
     App.autoAll(true);
     // the state right after automatic processing: target of "reset everything"
     App.initial = App.snapshot();
+    if (histExtra.length) histExtra[histExtra.length - 1].initial = App.initial;
     App.autoRotation = App.S.rotation;
   }
 
@@ -204,6 +270,7 @@
     try {
       const input = await App.readInput(file);
       await App.saveDraft();
+      resetSessionMedia();
       App.newCachedProject();
       App.exposures = null;
       startFrom(input);
@@ -237,6 +304,7 @@
       const order = list.map((e, i) => i).sort((a, b) => list[b].score - list[a].score);
       list.forEach((e, i) => { e.rank = order.indexOf(i) + 1; });
       await App.saveDraft();
+      resetSessionMedia();
       App.newCachedProject();
       App.exposures = list;
       App.expIdx = bestInput.k;
@@ -271,12 +339,14 @@
       const img = await G.TIFF.decodeBuffer(ex.buffer, ex.name);
       const S = App.S;
       App.expIdx = k;
-      if (img.width === App.src.w && img.height === App.src.h) {
+      if (App.rawSrc && img.width === App.rawSrc.w && img.height === App.rawSrc.h) {
         sourcePixels(img, S.orient);
-        if (!App.sourceRGB) S.displayMode = 'gray';
         App._colorStats = img.colorStats || null;
         App.loadWarnings = img.warnings || [];
         App.srcBuffer = ex.buffer;
+        registerMedia(ex.sha256);
+        App.ensureSrc();
+        if (!App.sourceRGB) S.displayMode = 'gray';
         App.rot = null; App.satCanvas = null; App._display = null; App._clipKey = null;
         S.file = { name: ex.name, bits: img.bits, dpi: img.dpi, actualMax: img.actualMax, sha256: ex.sha256, size: ex.buffer.byteLength };
         App.autoLevels();
@@ -448,7 +518,7 @@
         const peaks = App.lanePeaks(m.lane).map(p => p.y + S.crop.y);
         const ys = m.bands.map(b => b.y).sort((a, b) => a - b);
         m.bands.forEach(b => {
-          if (!(b.matched || b.manual)) return;
+          if (!b.matched || b.manual) return;
           // never further than a third of the way to the neighbouring band
           let gap = Infinity; ys.forEach(y => { if (y !== b.y) gap = Math.min(gap, Math.abs(y - b.y)); });
           const tol = Math.max(2, Math.min(8, gap / 3));
@@ -473,9 +543,9 @@
   App.resetAll = function () {
     if (!App.initial) return;
     App.S = JSON.parse(App.initial);
-    App.ensureSrc();
-    App.rot = null; App.ensureRot();
+    applyExtra(null);
     App.hist = [App.initial]; App.future = [];
+    histExtra = [captureExtra()]; futureExtra = [];
     savePrefs();
     App.emit('change');
   };
@@ -1703,11 +1773,15 @@
   App.snapshot = function () { return JSON.stringify(App.S); };
   App.commit = function () {
     if (!App.S) return;
-    const snap = App.snapshot();
+    registerMedia(App.S.file && App.S.file.sha256);
+    const snap = App.snapshot(), extra = captureExtra();
     if (App.hist[App.hist.length - 1] !== snap) {
       App.hist.push(snap);
-      if (App.hist.length > 100) App.hist.shift();
-      App.future = [];
+      histExtra.push(extra);
+      if (App.hist.length > 100) { App.hist.shift(); histExtra.shift(); }
+      App.future = []; futureExtra = [];
+    } else if (histExtra.length) {
+      histExtra[histExtra.length - 1] = extra;
     }
     savePrefs();
     App.saveDraftSoon();
@@ -1722,8 +1796,9 @@
     if (App.hist.length < 2) return;
     dropSelection();
     App.future.push(App.hist.pop());
+    if (histExtra.length) futureExtra.push(histExtra.pop());
     App.S = JSON.parse(App.hist[App.hist.length - 1]);
-    App.ensureSrc();     // a restored state may have a different orientation
+    applyExtra(histExtra[histExtra.length - 1] || null);
     App.saveDraftSoon();
     App.emit('change');
   };
@@ -1731,9 +1806,11 @@
     if (!App.future.length) return;
     dropSelection();
     const s = App.future.pop();
+    const ex = futureExtra.pop() || null;
     App.hist.push(s);
+    if (ex) histExtra.push(ex);
     App.S = JSON.parse(s);
-    App.ensureSrc();
+    applyExtra(ex);
     App.saveDraftSoon();
     App.emit('change');
   };
@@ -1893,6 +1970,7 @@
     restore(input, P.state, P.initial, P.autoRotation);
   };
   function restore(input, state, initial, autoRotation, exposures = null, expIdx = null) {
+    resetSessionMedia();
     // the saved orientation belongs to the stored coordinates: apply it before the state is installed.
     // Projects written before orientation existed carry no field and mean "as decoded".
     sourcePixels(input.img, state && state.orient);
@@ -1921,7 +1999,9 @@
     App.loadWarnings = input.img.warnings || [];
     App.initial = initial || App.snapshot();
     App.autoRotation = autoRotation != null ? autoRotation : state.autoRotation ?? state.rotation;
+    registerMedia(App.S.file && App.S.file.sha256);
     App.hist = [App.snapshot()]; App.future = [];
+    histExtra = [captureExtra()]; futureExtra = [];
     App.ensureRot();
     App.emit('loaded');
     App.emit('change');
@@ -1937,6 +2017,390 @@
     }
     return null;
   }
+
+  /* ---------- recent lane-name memory (PrefStorage, graceful memory fallback) ---------- */
+  function cleanRecentEntry(item) {
+    const text = String(typeof item === 'string' ? item : item && item.text != null ? item.text : item && item.name != null ? item.name : '').trim();
+    if (!text || text.length > 160) return null;
+    const rawRuns = item && typeof item === 'object' ? (item.runs || item.nameRuns) : null;
+    let runs = null;
+    if (Array.isArray(rawRuns)) {
+      const norm = G.NameText.normalize(rawRuns);
+      if (G.NameText.plain(norm) === text && norm.some(r => r.italic !== undefined || r.script || r.color)) runs = norm;
+    }
+    return runs ? { text, runs } : { text };
+  }
+  App.recentLaneNames = function () {
+    try {
+      const raw = JSON.parse(G.PrefStorage.getItem(RECENT_NAMES_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      const seen = new Set(), out = [];
+      for (const it of raw) {
+        const c = cleanRecentEntry(it);
+        if (c && !seen.has(c.text)) { seen.add(c.text); out.push(c); }
+        if (out.length >= RECENT_NAMES_MAX) break;
+      }
+      return out;
+    } catch (_) { return []; }
+  };
+  App.rememberLaneNames = function (items) {
+    const list = Array.isArray(items) ? items : [items];
+    const fresh = [];
+    const seenFresh = new Set();
+    for (const it of list) {
+      const c = cleanRecentEntry(it);
+      if (!c || seenFresh.has(c.text)) continue;
+      seenFresh.add(c.text);
+      fresh.push(c);
+    }
+    if (!fresh.length) return App.recentLaneNames();
+    const prev = App.recentLaneNames().filter(x => !seenFresh.has(x.text));
+    const next = fresh.concat(prev).slice(0, RECENT_NAMES_MAX);
+    G.PrefStorage.setItem(RECENT_NAMES_KEY, JSON.stringify(next));
+    return next;
+  };
+  App.removeRecentLaneName = function (text) {
+    const target = String(text || '').trim();
+    const next = App.recentLaneNames().filter(x => x.text !== target);
+    G.PrefStorage.setItem(RECENT_NAMES_KEY, JSON.stringify(next));
+    return next;
+  };
+  App.clearRecentLaneNames = function () {
+    G.PrefStorage.setItem(RECENT_NAMES_KEY, '[]');
+    return [];
+  };
+
+  /* ---------- unified annotation reuse (replace image keeping labels & reuse recent project) ---------- */
+  function laneRangeOf(st) {
+    if (!st || !Array.isArray(st.lanes) || !st.crop) return null;
+    const c = st.crop, idx = [];
+    st.lanes.forEach((l, i) => { if (l && l.x >= c.x && l.x <= c.x + c.w) idx.push(i); });
+    return idx.length ? [idx[0], idx[idx.length - 1]] : null;
+  }
+  function figLanesOf(st) {
+    const r = laneRangeOf(st);
+    if (!r) return [];
+    const out = [];
+    for (let i = r[0]; i <= r[1]; i++) if (st.lanes[i] && !st.lanes[i].hidden) out.push(i);
+    return out;
+  }
+  App.hasUserAnnotations = function (state) {
+    const st = state || App.S;
+    if (!st || !Array.isArray(st.lanes)) return false;
+    const autoMarkers = new Set((st.markers || []).filter(m => !m.userAssigned && !m.ladderLocked).map(m => m.lane));
+    const hasLaneEdit = st.lanes.some((l, i) => {
+      if (!l) return false;
+      if (Array.isArray(l.nameRuns) && l.nameRuns.length) return true;
+      if (l.nameStyle && Object.keys(G.NameText.style(l.nameStyle)).length) return true;
+      if (WEIGHTS.includes(+l.weight) && +l.weight !== 400) return true;
+      const nm = String(l.name || '').trim();
+      if (!nm) return false;
+      if (nm === 'M' && autoMarkers.has(i)) return false;
+      return true;
+    });
+    if (hasLaneEdit) return true;
+    if ([st.groups, st.conditions, st.arrows, st.boxes, st.brackets, st.labels, st.notes].some(a => Array.isArray(a) && a.length > 0)) return true;
+    if ((st.markers || []).some(m => m.userAssigned || m.ladderLocked || m.color === 'red' || (WEIGHTS.includes(+m.weight) && +m.weight !== 400) || (m.bands || []).some(b => b.manual || b.userHidden || b.excluded || b.color === 'red'))) return true;
+    return false;
+  };
+  App.extractReusableAnnotations = function (srcState, extraLadders) {
+    const st = srcState || App.S;
+    if (!st) return null;
+    const fl = figLanesOf(st);
+    const indices = fl.length ? fl : (st.lanes || []).map((_, i) => i);
+    const lanes = indices.map(si => {
+      const l = st.lanes[si] || {};
+      const style = l.nameStyle ? G.NameText.style(l.nameStyle) : null;
+      const runs = Array.isArray(l.nameRuns) ? G.NameText.normalize(l.nameRuns) : null;
+      return {
+        name: String(l.name || ''),
+        nameRuns: runs && G.NameText.plain(runs) === String(l.name || '') ? runs : null,
+        nameStyle: style && Object.keys(style).length ? style : null,
+        weight: WEIGHTS.includes(+l.weight) && +l.weight !== 400 ? +l.weight : null
+      };
+    });
+    const groups = (st.groups || []).flatMap(g => {
+      const lo = Math.min(g.from, g.to), hi = Math.max(g.from, g.to);
+      const ks = [];
+      indices.forEach((si, k) => { if (si >= lo && si <= hi) ks.push(k); });
+      if (!ks.length) return [];
+      return [{
+        fromRel: ks[0], toRel: ks[ks.length - 1], text: String(g.text || ''),
+        ...(+g.pt > 0 ? { pt: +g.pt } : {}),
+        ...(WEIGHTS.includes(+g.weight) && +g.weight !== 400 ? { weight: +g.weight } : {}),
+        ...(g.color === 'red' ? { color: 'red' } : {})
+      }];
+    });
+    const conditions = (st.conditions || []).map(c => ({
+      name: String(c.name || ''),
+      relValues: indices.map(si => (c.values && c.values[si]) || ''),
+      ...(+c.pt > 0 ? { pt: +c.pt } : {}),
+      ...(WEIGHTS.includes(+c.weight) && +c.weight !== 400 ? { weight: +c.weight } : {}),
+      ...(c.color === 'red' ? { color: 'red' } : {})
+    }));
+    const markers = (st.markers || []).map(m => ({
+      relLane: indices.indexOf(m.lane),
+      ladderId: m.ladderId,
+      unit: m.unit,
+      side: m.side || 'auto',
+      ...(WEIGHTS.includes(+m.weight) && +m.weight !== 400 ? { weight: +m.weight } : {}),
+      ...(m.color === 'red' ? { color: 'red' } : {})
+    }));
+    const ladders = Array.isArray(extraLadders) && extraLadders.length
+      ? extraLadders
+      : G.Ladders.defsFor((st.markers || []).map(m => m.ladderId));
+    const pixelAnnos = {
+      arrows: (st.arrows || []).length,
+      boxes: (st.boxes || []).length,
+      brackets: (st.brackets || []).length,
+      notes: (st.notes || []).length
+    };
+    return {
+      gelType: st.gelType === 'protein' ? 'protein' : 'dna',
+      lanes, groups, conditions, markers, ladders,
+      style: normalStyle(st.style),
+      pixelAnnos
+    };
+  };
+  App.applyReusableAnnotations = function (payload, opts = {}) {
+    const S = App.S;
+    if (!S || !payload) return null;
+    (payload.ladders || []).forEach(d => G.Ladders.importDef(d));
+    const dstFl = App.figureLanes();
+    const targets = dstFl.length ? dstFl : S.lanes.map((_, i) => i);
+    if (opts.keepStyle && payload.style) {
+      S.style = normalStyle(payload.style);
+    } else if (payload.style && typeof payload.style.laneItalic === 'boolean') {
+      S.style.laneItalic = payload.style.laneItalic;
+    }
+    const kind = App.gelKind();
+    const validUnits = kind === 'protein' ? ['kDa', 'kDa-inline', 'none'] : ['bp', 'kb', 'auto', 'bp-inline', 'kb-inline', 'none'];
+    const compatMarkers = (payload.markers || []).filter(m => {
+      const lad = G.Ladders.get(m.ladderId);
+      return lad && G.Ladders.kindOf(lad) === kind;
+    });
+    let markerApplied = false;
+    if (compatMarkers.length) {
+      if (S.markers.length) {
+        S.markers.forEach((m, idx) => {
+          const cm = compatMarkers[Math.min(idx, compatMarkers.length - 1)];
+          m.ladderId = cm.ladderId;
+          if (validUnits.includes(cm.unit)) m.unit = cm.unit;
+          m.side = cm.side || 'auto';
+          if (cm.weight) m.weight = cm.weight; else delete m.weight;
+          if (cm.color === 'red') m.color = 'red'; else delete m.color;
+          m.bands = [];
+        });
+        App.matchMarkers(true);
+        markerApplied = true;
+      } else {
+        const added = compatMarkers.filter(cm => cm.relLane >= 0 && cm.relLane < targets.length).map(cm => {
+          const mk = App.newMarker(targets[cm.relLane], cm.ladderId);
+          if (validUnits.includes(cm.unit)) mk.unit = cm.unit;
+          mk.side = cm.side || 'auto';
+          if (cm.weight) mk.weight = cm.weight;
+          if (cm.color === 'red') mk.color = 'red';
+          mk.userAssigned = true; mk.ladderLocked = true;
+          return mk;
+        });
+        if (added.length) {
+          S.markers = added;
+          App.matchMarkers(true);
+          markerApplied = true;
+        }
+      }
+    }
+    const curMarkers = new Set(S.markers.map(m => m.lane));
+    let appliedNames = 0;
+    for (let k = 0; k < Math.min(targets.length, payload.lanes.length); k++) {
+      const li = targets[k], lane = S.lanes[li], src = payload.lanes[k];
+      if (!lane || !src) continue;
+      if (!src.name && curMarkers.has(li) && lane.name === 'M') continue;
+      lane.name = src.name || '';
+      delete lane.nameRuns; delete lane.nameStyle; delete lane.weight;
+      if (src.weight) lane.weight = src.weight;
+      if (src.nameRuns && G.NameText.plain(src.nameRuns) === lane.name) lane.nameRuns = G.NameText.normalize(src.nameRuns);
+      if (src.nameStyle && Object.keys(src.nameStyle).length) lane.nameStyle = G.NameText.style(src.nameStyle);
+      if (lane.name.trim()) appliedNames++;
+    }
+    S.groups = (payload.groups || []).filter(g => g.fromRel >= 0 && g.fromRel < targets.length).map(g => ({
+      from: targets[g.fromRel],
+      to: targets[Math.min(g.toRel, targets.length - 1)],
+      text: g.text || '',
+      ...(g.pt ? { pt: g.pt } : {}),
+      ...(g.weight ? { weight: g.weight } : {}),
+      ...(g.color === 'red' ? { color: 'red' } : {})
+    }));
+    S.conditions = (payload.conditions || []).map(c => {
+      const values = S.lanes.map(() => '');
+      (c.relValues || []).forEach((v, k) => { if (k < targets.length) values[targets[k]] = v || ''; });
+      return {
+        name: c.name || '', values,
+        ...(c.pt ? { pt: c.pt } : {}),
+        ...(c.weight ? { weight: c.weight } : {}),
+        ...(c.color === 'red' ? { color: 'red' } : {})
+      };
+    });
+    App.fixIndices();
+    const p = payload.pixelAnnos || {};
+    const skipped = [];
+    if (p.arrows) skipped.push('arrows');
+    if (p.boxes) skipped.push('boxes');
+    if (p.brackets) skipped.push('brackets');
+    if (p.notes) skipped.push('notes');
+    return {
+      appliedNames,
+      srcLanes: payload.lanes.length,
+      dstLanes: targets.length,
+      groups: S.groups.length,
+      conditions: S.conditions.length,
+      markerApplied,
+      skippedPixelAnnos: skipped
+    };
+  };
+  App.replaceImageKeepAnnotations = async function (files) {
+    const list = Array.isArray(files) ? files : [files];
+    if (!list.length) return { ok: false };
+    if (!App.S || !App.rawSrc) {
+      await App.load(list.length > 1 ? list : list[0]);
+      return { ok: true, freshLoad: true };
+    }
+    busy(true, L('正在更换底图并保留标注…', 'Replacing image and keeping annotations…'));
+    await new Promise(r => setTimeout(r, 20));
+    try {
+      await App.saveDraft();
+      registerMedia(App.S.file && App.S.file.sha256);
+      if (!App.hist.length) {
+        App.hist = [App.snapshot()];
+        histExtra = [captureExtra()];
+      }
+      const decoded = [];
+      for (let k = 0; k < list.length; k++) {
+        const inp = await App.readInput(list[k]);
+        const gray = { w: inp.img.width, h: inp.img.height, data: inp.img.data };
+        const q = E.exposureScore(gray);
+        decoded.push({
+          input: inp, score: q.score,
+          rec: {
+            name: inp.name, buffer: inp.buffer, sha256: inp.sha256,
+            w: gray.w, h: gray.h, bits: inp.img.bits,
+            score: q.score, clipFrac: q.clipFrac, snr: q.snr, rangeUse: q.rangeUse,
+            thumb: thumbnail(gray, q.bright, inp.img.rgb)
+          }
+        });
+      }
+      const sameSize = decoded.every(d => d.input.img.width === App.rawSrc.w && d.input.img.height === App.rawSrc.h);
+      if (sameSize) {
+        const S = App.S;
+        let exposures = App.exposures ? App.exposures.map(e => Object.assign({}, e)) : null;
+        if (!exposures) {
+          const q0 = E.exposureScore(App.rawSrc);
+          exposures = [{
+            name: S.file.name, buffer: App.srcBuffer, sha256: S.file.sha256,
+            w: App.rawSrc.w, h: App.rawSrc.h, bits: S.file.bits,
+            score: q0.score, clipFrac: q0.clipFrac, snr: q0.snr, rangeUse: q0.rangeUse,
+            thumb: thumbnail(App.rawSrc, q0.bright, App.rawRGB)
+          }];
+        }
+        let chosen = decoded[0], targetIdx = -1;
+        decoded.forEach(d => {
+          if (d.score > chosen.score) chosen = d;
+          const exist = exposures.findIndex(e => e.sha256 === d.rec.sha256);
+          if (exist >= 0) {
+            exposures[exist] = Object.assign({}, exposures[exist], { name: d.rec.name });
+            if (d === chosen) targetIdx = exist;
+          } else {
+            exposures.push(d.rec);
+            if (d === chosen) targetIdx = exposures.length - 1;
+          }
+        });
+        if (targetIdx < 0) targetIdx = exposures.findIndex(e => e.sha256 === chosen.rec.sha256);
+        const order = exposures.map((_, i) => i).sort((a, b) => exposures[b].score - exposures[a].score);
+        exposures.forEach((e, i) => { e.rank = order.indexOf(i) + 1; });
+
+        const inp = chosen.input;
+        sourcePixels(inp.img, S.orient);
+        App.srcBuffer = inp.buffer;
+        App._colorStats = inp.img.colorStats || null;
+        App.loadWarnings = inp.img.warnings || [];
+        App.exposures = exposures;
+        App.expIdx = targetIdx;
+        registerMedia(inp.sha256);
+        App.ensureSrc();
+        if (!App.sourceRGB) S.displayMode = 'gray';
+        App.rot = null; App.satCanvas = null; App._display = null; App._clipKey = null; App._colourBg = null;
+        S.file = { name: inp.name, bits: inp.img.bits, dpi: inp.img.dpi, actualMax: inp.img.actualMax, sha256: inp.sha256, size: inp.buffer.byteLength };
+        App.autoLevels();
+        App.updateSaturation();
+        App.ensureRot();
+        App.commit();
+        return { ok: true, sameSize: true, exposureCount: exposures.length, fileName: inp.name };
+      }
+
+      // Different image dimensions (re-run gel): keep previous gel archived in history and on the
+      // in-memory undo stack, detect fresh crop & lanes on the new gel, then map semantic labels.
+      const payload = App.extractReusableAnnotations(App.S);
+      const prevHist = App.hist.slice(), prevExtra = histExtra.slice();
+      let chosen = decoded[0];
+      decoded.forEach(d => { if (d.score > chosen.score) chosen = d; });
+      let nextExposures = null, nextExpIdx = null;
+      if (decoded.length > 1) {
+        nextExposures = decoded.map(d => d.rec);
+        const order = nextExposures.map((_, i) => i).sort((a, b) => nextExposures[b].score - nextExposures[a].score);
+        nextExposures.forEach((e, i) => { e.rank = order.indexOf(i) + 1; });
+        nextExpIdx = decoded.indexOf(chosen);
+      }
+      App.newCachedProject(null, chosen.input.name);
+      App.exposures = nextExposures;
+      App.expIdx = nextExpIdx;
+      startFrom(chosen.input);
+      const summary = App.applyReusableAnnotations(payload, { keepStyle: true });
+      App.hist = prevHist;
+      histExtra = prevExtra;
+      App.future = [];
+      futureExtra = [];
+      App.commit();
+      return Object.assign({ ok: true, sameSize: false, fileName: chosen.input.name }, summary);
+    } catch (e) {
+      console.error(e);
+      alert(L('更换图片失败：', 'Could not replace the image: ') + e.message);
+      return { ok: false, error: e.message };
+    } finally { busy(false); }
+  };
+
+  /* ---------- custom ladder deletion & graceful fallback ---------- */
+  App.purgeDeletedLadder = function (id) {
+    if (!id) return { replacedCount: 0, lanes: [] };
+    const p = prefs();
+    if (p.ladderId === id) {
+      delete p.ladderId;
+      G.PrefStorage.setItem(PREF_KEY, JSON.stringify(p));
+    }
+    if (App.prefLadder === id) {
+      const k = App.S ? App.gelKind() : 'dna';
+      App.prefLadder = (G.Ladders.favoritesOf(k).find(l => l.id !== id) || {}).id || App.defaultLadder(k);
+    }
+    if (!App.S || !Array.isArray(App.S.markers)) return { replacedCount: 0, lanes: [] };
+    const affected = App.S.markers.filter(m => m.ladderId === id);
+    if (!affected.length) return { replacedCount: 0, lanes: [] };
+    const kind = App.gelKind();
+    const fallbackId = (G.Ladders.favoritesOf(kind).find(l => l.id !== id) || {}).id || App.defaultLadder(kind);
+    const fallbackLad = G.Ladders.get(fallbackId);
+    affected.forEach(m => {
+      m.ladderId = fallbackId;
+      m.bands = [];
+    });
+    App.matchMarkers(true, affected);
+    affected.forEach(m => { if (m.bands.length) App.thinMarkerLabels(m, true); });
+    pendingRemovedLadders.push(id);
+    App.commit();
+    return {
+      replacedCount: affected.length,
+      lanes: affected.map(m => m.lane + 1),
+      fallbackId,
+      fallbackName: fallbackLad ? fallbackLad.name : fallbackId
+    };
+  };
 
   G.App = App;
 })(window);

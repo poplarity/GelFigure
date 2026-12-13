@@ -132,6 +132,55 @@
     const all = await transaction('readonly', st => st.getAll(range('project:')));
     return all.sort((a, b) => b.savedAt - a.savedAt).map(({ state, initial, sources, ladders, ...meta }) => meta);
   });
+  // Metadata-only lookup for "Reuse recent project": never touches img:* blobs or decodes pixels.
+  App.listRecentAnnotations = (limit = 12) => enqueue(async () => {
+    try {
+      await withMigration(() => {});
+      const all = await transaction('readonly', st => st.getAll(range('project:')));
+      const items = [];
+      for (const p of all.slice().sort((a, b) => b.savedAt - a.savedAt)) {
+        if (!p || !p.state || p.projectId === App.projectId) continue;
+        let st;
+        try { st = JSON.parse(p.state); } catch (_) { continue; }
+        if (!App.hasUserAnnotations(st)) continue;
+        const payload = App.extractReusableAnnotations(st, p.ladders);
+        if (!payload) continue;
+        const nonEmpty = payload.lanes.map(l => l.name.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
+        const mk0 = payload.markers[0];
+        const ladDefs = new Map((p.ladders || []).map(d => [d.id, d]));
+        const mkLad = mk0 && (G.Ladders.get(mk0.ladderId) || ladDefs.get(mk0.ladderId));
+        items.push({
+          projectId: p.projectId,
+          projectName: p.projectName || p.name || L('未命名项目', 'Untitled project'),
+          savedAt: p.savedAt,
+          gelType: payload.gelType,
+          laneCount: payload.lanes.length,
+          namedCount: nonEmpty.length,
+          previewNames: nonEmpty.slice(0, 5),
+          groupCount: payload.groups.length,
+          condCount: payload.conditions.length,
+          markerName: mkLad ? mkLad.name : ''
+        });
+        if (items.length >= limit) break;
+      }
+      return { unavailable: false, items };
+    } catch (_) {
+      return { unavailable: true, items: [] };
+    }
+  });
+  App.applyHistoryAnnotations = async projectId => {
+    if (!App.S) throw new Error(L('请先打开一张凝胶图', 'Open a gel image first'));
+    const meta = await enqueue(async () => {
+      await withMigration(() => {});
+      return transaction('readonly', st => st.get('project:' + projectId));
+    });
+    if (!meta || !meta.state) throw new Error(L('找不到这个历史项目的标注记录', 'Annotations not found in local history'));
+    const srcState = JSON.parse(meta.state);
+    const payload = App.extractReusableAnnotations(srcState, meta.ladders);
+    const summary = App.applyReusableAnnotations(payload, { keepStyle: false });
+    App.commit();
+    return Object.assign({ ok: true, projectName: meta.projectName || meta.name || '' }, summary);
+  };
   App.peekDraft = async () => {
     try { await queue.catch(() => {}); return await transaction('readonly', st => st.get('meta')); }
     catch (e) { return null; }

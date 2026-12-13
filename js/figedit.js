@@ -104,9 +104,64 @@
     requestAnimationFrame(() => annoPopover('note', k, prev.querySelector(`g[data-edit="note"][data-k="${k}"]`)));
   };
 
-  /* ---------- inline text editor (with a size / line-break bar) ---------- */
+  /* ---------- inline text editor (with a size / line-break bar & recent lane-name suggestions) ---------- */
   let edit = null;   // { kind, id, orig }
-  const bar = $('fedBar');
+  const bar = $('fedBar'), suggestBox = $('fedSuggest');
+  let suggestItems = [], suggestIdx = -1, suggestDismissed = false;
+
+  function matchingRecentNames() {
+    if (!edit || edit.kind !== 'lane' || suggestDismissed || !App.recentLaneNames) return [];
+    const all = App.recentLaneNames();
+    if (!all.length) return [];
+    if (!edit.typed) return all;
+    const q = fed.value.trim().toLowerCase();
+    if (!q) return all;
+    const pref = [], sub = [];
+    for (const it of all) {
+      const low = it.text.toLowerCase();
+      if (low.startsWith(q)) pref.push(it);
+      else if (low.includes(q)) sub.push(it);
+    }
+    return pref.concat(sub);
+  }
+  function renderSuggest() {
+    if (!suggestBox) return;
+    if (!edit || edit.kind !== 'lane') {
+      suggestItems = []; suggestIdx = -1;
+      suggestBox.classList.add('hidden');
+      return;
+    }
+    if (edit.composing) return;
+    suggestItems = matchingRecentNames();
+    if (!suggestItems.length) {
+      suggestIdx = -1;
+      suggestBox.classList.add('hidden');
+      return;
+    }
+    if (suggestIdx >= suggestItems.length) suggestIdx = -1;
+    suggestBox.innerHTML = `<div class="fed-suggest-head"><span>${L('常用名（点选，或 ↑↓ + 回车）', 'Recent names (click or ↑↓ + Enter)')}</span><button type="button" class="fed-suggest-clear" data-recent-clear="1">${L('清空', 'Clear all')}</button></div>`
+      + `<div class="fed-suggest-list" role="listbox">${suggestItems.map((it, k) => {
+        const label = it.text.replace(/\s*\n\s*/g, ' ↵ ');
+        return `<div class="fed-suggest-row${k === suggestIdx ? ' is-active' : ''}" data-recent-idx="${k}" role="option" aria-selected="${k === suggestIdx}">`
+          + `<button type="button" class="fed-suggest-pick" data-recent-pick="${k}" title="${esc(label)}">${esc(label)}</button>`
+          + `<button type="button" class="fed-suggest-del" data-recent-del="${k}" aria-label="${esc(L('删除此常用名', 'Remove this name'))}" title="${esc(L('从常用列表中删除', 'Remove from recent names'))}">×</button></div>`;
+      }).join('')}</div>`;
+    suggestBox.classList.remove('hidden');
+    if (suggestIdx >= 0) suggestBox.querySelector(`[data-recent-idx="${suggestIdx}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  function applySuggestedName(idx) {
+    const it = suggestItems[idx];
+    if (!edit || edit.kind !== 'lane' || !it) return;
+    edit.runs = Array.isArray(it.runs) ? G.NameText.normalize(it.runs) : G.NameText.legacy(it.text);
+    G.NameText.write(S().lanes[edit.id], edit.runs);
+    fed.value = G.NameText.plain(edit.runs);
+    edit.typed = true; edit.dirty = true;
+    suggestIdx = -1; suggestDismissed = true;
+    renderSuggest();
+    fed.focus({ preventScroll: true });
+    fed.setSelectionRange(fed.value.length, fed.value.length);
+    autoRows(); syncBar(); recordNameEdit(); App.refresh();
+  }
   // One menu for every item's typography; explicit colours keep it readable on the dark bar.
   function weightField(id, value) {
     return `<label class="inline-label annotation-weight-field" for="${id}"><span data-en="Weight" data-zh="字重">${L('字重', 'Weight')}</span><select id="${id}" class="annotation-weight">${[
@@ -192,7 +247,8 @@
     const el = prev.querySelector(kind === 'lane' ? `g[data-edit="lane"][data-src="${id}"]` : kind === 'group' ? `g[data-edit="group"][data-k="${id}"]` : `g[data-edit="condname"][data-r="${id}"]`);
     if (!el) return;
     const r = el.getBoundingClientRect();
-    edit = { kind, id, orig: getVal(kind, id) || '',state:S() };
+    edit = { kind, id, orig: getVal(kind, id) || '', state: S(), typed: false, dirty: false };
+    suggestIdx = -1; suggestDismissed = false;
     edit.origColor=editedObject().color;edit.origWeight=editedObject().weight;
     if(kind==='lane'){
       edit.original=JSON.parse(JSON.stringify(S().lanes[id]));edit.origLanePt=S().style.lanePt;edit.runs=G.NameText.runs(S().lanes[id]);
@@ -207,7 +263,9 @@
     fed.style.left = clamp(r.left + r.width / 2 - w / 2, 4, innerWidth - w - 4) + 'px';
     fed.style.top = clamp(r.top + r.height / 2 - 15, 56, innerHeight - 40) + 'px';
     fed.classList.remove('hidden');
-    fed.rows = 1; autoRows();
+    fed.rows = 1;
+    renderSuggest();
+    autoRows();
     syncBar(); placeBar();
     fed.focus(); fed.select();
     if(kind==='lane'){edit.stack=[nameEditSnapshot()];edit.cursor=0;}
@@ -220,11 +278,19 @@
   function closeEd(revert) {
     if (!edit) return;
     const e = edit; edit = null;
+    suggestItems = []; suggestIdx = -1; suggestDismissed = false;
+    if (suggestBox) suggestBox.classList.add('hidden');
     if(e.state!==S()){fed.classList.add('hidden');bar.classList.add('hidden');return;}
     if(e.kind==='lane'){
       const lane=S().lanes[e.id];if(!lane)return;
       if(revert){for(const key of ['name','nameRuns','nameStyle','weight']){if(e.original[key]===undefined)delete lane[key];else lane[key]=e.original[key];}S().style.lanePt=e.origLanePt;}
-      else G.NameText.write(lane,G.NameText.edit(e.runs,clean(e.kind,fed.value)));
+      else {
+        G.NameText.write(lane,G.NameText.edit(e.runs,clean(e.kind,fed.value)));
+        const changed = e.dirty || lane.name !== (e.original.name || '') || JSON.stringify(lane.nameRuns) !== JSON.stringify(e.original.nameRuns);
+        if (changed && lane.name && lane.name.trim() && App.rememberLaneNames) {
+          App.rememberLaneNames({ text: lane.name, runs: lane.nameRuns });
+        }
+      }
     }else if (revert) {
       setVal(e.kind, e.id, e.orig);const o=e.kind==='group'?S().groups[e.id]:S().conditions[e.id];
       if(e.origColor===undefined)delete o.color;else o.color=e.origColor;
@@ -238,16 +304,41 @@
     if (!edit) return;
     if(edit.state!==S()){reset();return;}
     if (edit.kind !== 'group' && edit.kind !== 'lane' && fed.value.includes('\n')) fed.value = fed.value.replace(/\n/g, ' ');   // pasted text
-    if(edit.kind==='lane'){edit.runs=G.NameText.edit(edit.runs,fed.value);G.NameText.write(S().lanes[edit.id],edit.runs);}
+    if(edit.kind==='lane'){
+      edit.typed = true; edit.dirty = true;
+      suggestIdx = -1; suggestDismissed = false;
+      edit.runs=G.NameText.edit(edit.runs,fed.value);G.NameText.write(S().lanes[edit.id],edit.runs);
+      renderSuggest();
+    }
     else setVal(edit.kind, edit.id, fed.value);
     autoRows();syncBar();recordNameEdit();App.refresh();
   });
   fed.addEventListener('compositionstart',()=>{if(edit){edit.composing=true;syncBar();}});
-  fed.addEventListener('compositionend',()=>{if(edit){edit.composing=false;recordNameEdit();syncBar();}});
+  fed.addEventListener('compositionend',()=>{if(edit){edit.composing=false;if(edit.kind==='lane')renderSuggest();recordNameEdit();syncBar();placeBar();}});
   document.addEventListener('selectionchange',()=>{if(edit&&edit.kind==='lane'&&document.activeElement===fed)syncBar();});
   fed.addEventListener('keydown', e => {
     if(nameUndoKey(e))return;
     if (!edit || edit.composing || composing(e)) return;          // IME is choosing characters: Enter belongs to it
+    if (edit.kind === 'lane' && suggestItems.length && !suggestBox.classList.contains('hidden')) {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.ctrlKey && !e.metaKey && (!fed.value.includes('\n') || suggestIdx >= 0)) {
+        e.preventDefault();
+        if (e.key === 'ArrowDown') suggestIdx = suggestIdx < 0 ? 0 : (suggestIdx + 1) % suggestItems.length;
+        else suggestIdx = suggestIdx <= 0 ? suggestItems.length - 1 : suggestIdx - 1;
+        renderSuggest(); placeBar();
+        return;
+      }
+      if (e.key === 'Enter' && suggestIdx >= 0 && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        applySuggestedName(suggestIdx);
+        return;
+      }
+      if (e.key === 'Escape' && suggestIdx >= 0) {
+        e.preventDefault();
+        suggestIdx = -1; suggestDismissed = true;
+        renderSuggest(); placeBar();
+        return;
+      }
+    }
     if (e.key === 'Escape') { e.preventDefault(); closeEd(true); return; }
     // Shift+Enter / Alt+Enter in a group label or lane name = a line break (the textarea inserts it)
     if (e.key === 'Enter' && (edit.kind === 'group' || edit.kind === 'lane') && (e.shiftKey || e.altKey)) return;
@@ -298,6 +389,29 @@
   $('fedOwnAngle').onchange=e=>{if(!edit||edit.kind!=='lane'||!S().lanes[edit.id].nameStyle)return;const v=G.Render.labelAngle(e.target.value);S().lanes[edit.id].nameStyle.angle=v;e.target.value=v==='auto'?'':v;recordNameEdit();App.refresh();};
   window.visualViewport?.addEventListener('resize',()=>{if(edit)placeBar();});
   bar.addEventListener('click', e => {
+    const recentPick = e.target.closest('button[data-recent-pick]');
+    if (recentPick && edit?.kind === 'lane' && !edit.composing) {
+      applySuggestedName(+recentPick.dataset.recentPick);
+      barPress = false;
+      return;
+    }
+    const recentDel = e.target.closest('button[data-recent-del]');
+    if (recentDel && edit?.kind === 'lane' && !edit.composing) {
+      const it = suggestItems[+recentDel.dataset.recentDel];
+      if (it && App.removeRecentLaneName) App.removeRecentLaneName(it.text);
+      suggestIdx = -1; renderSuggest(); placeBar();
+      fed.focus({ preventScroll: true });
+      barPress = false;
+      return;
+    }
+    const recentClear = e.target.closest('button[data-recent-clear]');
+    if (recentClear && edit?.kind === 'lane' && !edit.composing) {
+      if (App.clearRecentLaneNames) App.clearRecentLaneNames();
+      suggestIdx = -1; renderSuggest(); placeBar();
+      fed.focus({ preventScroll: true });
+      barPress = false;
+      return;
+    }
     const format=e.target.closest('button[data-format]');
     if(format&&edit&&edit.kind!=='lane'&&!edit.composing&&['red','autoColor'].includes(format.dataset.format)){
       if(format.dataset.format==='red')editedObject().color='red';else delete editedObject().color;
@@ -886,11 +1000,14 @@
   // drop open editors without writing them back (undo, redo, a new image): they belong to the old state
   function reset() {
     endInsetDrag(false);
+    suggestItems = []; suggestIdx = -1; suggestDismissed = false;
+    if (suggestBox) suggestBox.classList.add('hidden');
     if (edit) { edit = null; fed.classList.add('hidden'); bar.classList.add('hidden'); }
     if (popK >= 0 || popAnno) { popK = -1; popAnno = null; pop.classList.remove('pop-box'); pop.classList.add('hidden'); }
   }
   App.on(w => { if (w === 'loaded') reset(); });
   G.I18N.onChange(() => {
+    if (edit) { renderSuggest(); syncBar(); placeBar(); }
     if (pop.classList.contains('hidden') || !S()) return;
     if (popK >= 0 && S().arrows[popK]) arrowPopover(popK, prev.querySelector(`g[data-edit="arrow"][data-k="${popK}"]`) || prev);
     else if (popAnno) annoPopover(popAnno.kind, popAnno.k, prev.querySelector(`g[data-edit="${popAnno.kind}"][data-k="${popAnno.k}"]`) || prev);
