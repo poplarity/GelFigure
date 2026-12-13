@@ -4,13 +4,31 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.6.19] - 2026-12-14
+
+Unified annotation reuse across replacement exposures and recent projects, recent lane-name suggestions with prefilled 1-lane-per-line bulk editing, direct custom Marker deletion, flexible zoom-inset placement, and plain-language effective-DPI guidance.
+
+**中文摘要**
+- 新增统一标注复用：已有标注时导入新图或点击“文件 → 保留标注，更换底图”（手机端 `⋯`），同尺寸图片原位并入曝光切换条并 100% 保留泳道名、分组、条件、Marker 校准与箭头/放大框；不同尺寸重跑胶自动检测新裁切与泳道后套用名称（含斜体/上下标/颜色）、分组、条件、匹配胶型的 Marker 型号与版式，不强贴旧像素框，一键可撤销。
+- 成图工具栏新增“沿用最近项目”：直接只读本地历史项目元数据（不解码历史大图），一键将以往实验的泳道名、分组、条件和同胶型 Marker 型号套用到当前胶图，不改动当前裁切与泳道线，支持撤销。
+- 泳道名输入顺手化：单道编辑自动记忆填过的常用泳道名（支持点击/键盘填入、单条删除与清空，保留字面星号且不干扰中文输入法与 `Tab`/`Enter` 跳道）；“批量粘贴”打开即按一行一道预填当前名称并提供一键复制，微调时保留未改动泳道的斜体/上下标与单独字号角度，同时完整兼容带尾换行的 Excel 制表符与逗号粘贴。
+- 局部放大框（`×2 / ×3 / ×4`）支持停靠在成图右侧、下方或左侧并可直接在成图上拖动微调位置（附一键复位），同步重写低有效分辨率（DPI）的通俗科研提示并在导出前检查提供一键改导可编辑 PPTX；Marker 型号选择弹窗与库管理区均支持直接删除自定义型号（正在使用时自动回退默认/星标型号并清理预设残留，可撤销）。
+
 ### Added
+- Unified **Replace image (keep labels)** workflow (`File → Replace image (keep labels)`, mobile `⋯`, and an automatic two-choice prompt when dropping/opening/pasting a new image onto an already-annotated gel while keeping silent direct load on untouched gels): same-dimension images merge into `#expoStrip` preserving 100 % of lanes, formatted names, groups, conditions, Marker anchors and pixel annotations; different-dimension re-run gels run fresh auto-crop/lane detection and map lane names (`nameRuns`, `nameStyle`, `weight`), groups, conditions, compatible Marker ladder and layout style without pasting stale pixel-bound arrows or boxes, all undoable in one step.
+- **Reuse recent** toolbar menu (`#reuseRecentMenu`) reading IndexedDB project history metadata without decoding historical source images, applying lane names, groups, conditions and same-kind Marker ladder onto the current gel without altering its crop or lane lines (clearing extra trailing sample names when reusing a shorter project, never resurrecting deleted custom ladders across gel types, and guarding async state identity).
+- Persistent **recent lane-name suggestions** (`PrefStorage`, up to 50 deduplicated entries with graceful memory fallback when storage is blocked) inside `#fedBar` during single-lane editing: supports prefix/substring filtering, click or `↑`/`↓` + `Enter` selection, per-item `×` removal and `Clear all`, IME-safe composition handling, literal asterisk preservation (`2*3*4`), and touch-optimised mobile layout.
+- Prefilled 1-lane-per-line **Paste names** (`#figureNames`) editor with a **Copy names** button: preserves `nameRuns` and `nameStyle` on untouched lanes during in-place tweaks while retaining full priority for Excel tab-separated (single/multi-row with trailing newline) and comma/semicolon lists.
+- Direct **Delete custom Marker** buttons in both the searchable ladder chooser (`#markerModelDlg` row `×` and preview `Delete ladder`) and Marker library / preset lists (built-in ladders never show delete controls); deleting an in-use custom ladder automatically switches affected Marker lanes to a starred or default built-in ladder, cleans starred/preset references, and restores both the custom definition and lane assignment on Undo.
 - Flexible zoom-inset placement for region boxes (`×2 / ×3 / ×4`): dock enlarged insets on the **right** (default, compatible with existing projects), **below** or on the **left** of the figure with automatic clearance of markers, arrows, brackets, condition names, side labels and custom-size (`pt`) stacked inset headings, drag enlarged insets directly on the figure preview to fine-tune their offset (`insetDx`, `insetDy` in `pt`, one undo step per drag) with a **Reset position** button, and preserve exact positions and Z-order across `.gelfig` projects, SVG, PNG, TIFF (via document-ordered raster/pure-vector layered compositing with zero `<image>` tags in rasterised SVG blobs) and editable PowerPoint (`.pptx`).
 - **Export editable PPTX** one-click shortcut inside the pre-flight check dialog (`#preflightDlg`) for raster exports (`PNG` / `TIFF`) whenever effective gel resolution is below 300 dpi, alongside the existing one-click safe-width button.
 
 ### Changed
 - Rewrote bilingual effective-DPI hints in the Layout panel (`#dpiLine`), figure warnings, format-aware `App.preflight(targetKind)` (`png` / `tiff` / `svg` / `pptx`) and post-export notices in plain researcher language explaining why stretched source pixels look soft at wide physical widths and when to shrink gel width vs export vector-text PPTX / SVG (avoiding duplicate PPTX shortcuts or raster-only wording when already exporting PPTX or SVG).
-- Refined visual hierarchy and responsive layout of the region-box popover, Layout effective-DPI card, pre-flight check dialog and preview clearance (desktop bottom-warning clearance and phone `#modeBanner` top clearance) across wide desktop, 1280 px narrow desktop and phone viewports.
+- Refined visual hierarchy and responsive layout of the region-box popover, Layout effective-DPI card, pre-flight check dialog, preview rescaling when toggling `#figureNames`, red danger button styling (`.btn.danger`), and preview clearance (desktop bottom-warning clearance and phone `#modeBanner` top clearance) across wide desktop, 1280 px narrow desktop and phone viewports.
+
+### Fixed
+- Refreshed manual contrast histogram (`#histo`) and clipping statistics (`App.clipStats`) cache keys with `file.sha256` and `orient` so same-size image replacements immediately display the new exposure's intensity distribution.
 
 ## [0.6.18] - 2026-12-08
 
@@ -477,7 +495,8 @@ First public release.
 - Content Security Policy that blocks all network access.
 - Engine and interaction self-tests, run in Chromium, Firefox and WebKit.
 
-[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.18...HEAD
+[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.19...HEAD
+[0.6.19]: https://github.com/poplarity/GelFigure/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/poplarity/GelFigure/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/poplarity/GelFigure/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/poplarity/GelFigure/compare/v0.6.15...v0.6.16

@@ -1,6 +1,15 @@
 /* Short bilingual release summaries, newest first. Keep the first version equal to App.VERSION.
  * Detailed history lives in CHANGELOG.md; this small local catalogue also works in offline HTML. */
 window.GelFigureReleases = Object.freeze([
+  {version:'0.6.19',date:'2026-12-14',zh:[
+    '新增“保留标注，更换底图”（同尺寸原位并入曝光条，异尺寸新胶自动映射名称、分组、条件与 Marker 型号）及成图“沿用最近项目”一键套用。',
+    '单道输入自动记忆常用泳道名供点选/联想填入；“批量粘贴”打开即按一行一道预填当前名称，保留未改动泳道格式且兼容 Excel/逗号粘贴。',
+    '支持局部放大框放置于右侧/下方/左侧并在成图直接拖动微调，优化低有效分辨率通俗引导与一键导出 PPTX，支持在型号弹窗直接删除自定义 Marker。'
+  ],en:[
+    'Added “Replace image (keep labels)” (merges same-size exposures in place or maps labels onto a re-run gel) and one-click “Reuse recent” annotations.',
+    'Single-lane editing remembers recent lane names for tap/keyboard fill, and “Paste names” prefills current names one per line while keeping Excel/comma paste.',
+    'Enlarged region insets can dock right, below or left and be dragged on the figure; added plain-language DPI guidance and direct custom Marker deletion.'
+  ]},
   {version:'0.6.18',date:'2026-12-08',zh:[
     '修复 macOS / iOS Safari 导出 PNG 与 TIFF 时胶图丢失、仅保留矢量图注的问题。',
     '导出 PNG / TIFF 改为直接合成内存胶图画布与局部放大框，不再经由 SVG 内嵌位图二次解码。',
