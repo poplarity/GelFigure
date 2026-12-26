@@ -4,6 +4,29 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.6.20] - 2026-12-26
+
+Inline custom condition-row values, collision-free desktop overlays, touch/bilingual polish, and robustness fixes across undo, dragging, exports, and TIFF decoding.
+
+**中文摘要**
+- **条件行支持自定义文字（`5×`、`50×`、`24 h` 等）**：保留单击空格瞬间循环 `+ / − / 空` 的肌肉记忆，新增双击、`Shift+单击` 或点击已有自定义格直接内联编辑；点「+ 条件行」自动进入行名，按 `Tab` 直跳第 1 道，用 `Enter / Tab / Shift+Tab` 连续录入整行（手机端编辑条同步提供「填写各道值 →」与 `+ / − / 清空` 快捷按钮），同时保持同级分组横线严格水平对齐并保护外侧宽值不裁切 `viewBox`，四格式导出（含可编辑 PPTX）与项目/模板往返完整保留。
+- **桌面与手机端交互与视觉精修**：`1280×800` 及常规桌面下动态排布选中条、Toast、警告条与右下角导出提示卡（彻底消除重叠及遮挡成图工具栏）；「核对条带」提示横幅移至左侧原图区并以圆角两行显示，手机端全量改用「点按 / Tap」文案与卡片内滚边；提高暗色胶图上分子量箭头标签对比度；曝光缩略图条支持键盘操作；修复中英切换时输入框占位符和两步校准提示残留。
+- **稳健性与科学诚信加固**：重写自定义 Marker 删除的累积撤销状态机（多步编辑后撤销不再复活已删型号，未用型号删除亦可撤销）；精简项目结构校验以拦截损坏文件并保持旧版与未来版本兼容；修复 90° 旋转锁定未确认胶型及 `agent/` 契约兼容、侧边文字/文本框拖拽中断、WebKit `Enter → Esc` 快速输入竞态、模板越界泳道/分组与隐藏泳道披露、`kb` 单位小数舍入失真、截断 TIFF 拒绝、PNG/JPEG 源密度读取及完整 `processingLog` 记录。
+
+### Added
+- Inline custom text editing for **condition-row cells** (`5×`, `50×`, `24 h`, italic markup) using the existing `#floatEd` editor with zero extra dialogs: plain click on empty / `+` / `−` cells keeps instant cycling; double-click (without leaving a stray undo entry even at the 100-step ring cap), `Shift+click`, or clicking an existing custom value opens inline editing; `+ Condition row` focuses the row name directly, `Tab` advances straight to Lane 1, `Enter` / `Tab` / `Shift+Tab` step cell-by-cell, and `#fedBar` provides `Lane values →` and `+` / `−` / `Clear` quick buttons for touch users; wide outer-lane values expand SVG `viewBox` bounds and round-trip through SVG, PNG, TIFF, PPTX, `.gelfig` projects and templates.
+- `tests/layout-conditions.mjs` and `tests/robustness-audit.mjs` covering condition custom text, uniform peer-group alignment, multi-step custom-ladder undo, legacy/forward project compatibility, orientation contracts, dragging, TIFF/density bounds, narrow-desktop overlay layout and mobile flows.
+
+### Changed
+- Dynamically coordinated bottom desktop overlays (`#selBar`, `#toasts`, `#warnings` and bottom-right `#exportThanks`) so they never collide with each other or occlude `#figureTools` at `1280×800` or `1440×900`.
+- Anchored `#modeBanner` over `#editorBox` for raw-image modes with clean multi-line pill corners, improved dark-gel size-arrow badge legibility in `js/editor.js`, converted `#expoStrip` thumbnails to keyboard-accessible `<button>` elements, made `Review bands` touch wording (`Tap`) and inner scroll clean on phones, and refreshed `#floatEd.placeholder` and 2-point guide banners on live `zh ↔ en` switching.
+- Improved scientific accuracy and reporting: adaptive decimals in `kb` ladder formatting (`0.075 kb`, `0.75 kb`, `1.25 kb`), honest `App.composedWidthPx()` effective DPI when lanes are cut, PNG `pHYs` / JPEG JFIF density parsing so uncropped exports never fabricate `300 dpi`, condition-cell overlap warnings, in-range spliced-lane/box disclosure, and complete `processingLog` metadata including `notes` and effective width.
+
+### Fixed
+- Fixed custom-ladder deletion undo so subsequent unrelated edits + `Ctrl/⌘+Z` never resurrect deleted custom ladders and deleting an unused custom ladder pushes a real undo entry.
+- Fixed WebKit/Safari rapid `Enter → Escape` / click race when stepping across lane names or condition cells by cancelling queued `requestAnimationFrame` editor opens cleanly.
+- Fixed side-label and in-gel note dragging surviving `App.refresh()` DOM rebuilds, immediate `Ctrl/⌘+Z` on untouched inline editors, `removeLane` group-endpoint shrinking, hidden-lane ghost groups and collapsed region boxes, arrowhead-wing viewBox clipping, template overflow/rollback, `applyReusableAnnotations` unconfirmed marker cleanup, `setOrient` preserving manual-only gel types for `agent/` compatibility, truncated/corrupt TIFF rejection with sloppy uncompressed last-strip tolerance, and malformed project/history error handling while keeping legacy and forward compatibility.
+
 ## [0.6.19] - 2026-12-14
 
 Unified annotation reuse across replacement exposures and recent projects, recent lane-name suggestions with prefilled 1-lane-per-line bulk editing, direct custom Marker deletion, flexible zoom-inset placement, and plain-language effective-DPI guidance.
@@ -495,7 +518,8 @@ First public release.
 - Content Security Policy that blocks all network access.
 - Engine and interaction self-tests, run in Chromium, Firefox and WebKit.
 
-[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.19...HEAD
+[Unreleased]: https://github.com/poplarity/GelFigure/compare/v0.6.20...HEAD
+[0.6.20]: https://github.com/poplarity/GelFigure/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/poplarity/GelFigure/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/poplarity/GelFigure/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/poplarity/GelFigure/compare/v0.6.16...v0.6.17

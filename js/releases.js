@@ -1,6 +1,15 @@
 /* Short bilingual release summaries, newest first. Keep the first version equal to App.VERSION.
  * Detailed history lives in CHANGELOG.md; this small local catalogue also works in offline HTML. */
 window.GelFigureReleases = Object.freeze([
+  {version:'0.6.20',date:'2026-12-26',zh:[
+    '条件行支持直接输入自定义文字（如 5×、50×、24 h）：单击仍秒切 + / − / 空，双击或 Shift+单击可直接编辑，按 Tab/Enter 连续填整行，手机端提供快捷按钮。',
+    '优化窄桌面浮层排布（导出提示、警告条、Toast 与选中条零重叠）、核对条带横幅位置与手机端触控提示，提升暗色胶图分子量箭头对比度。',
+    '修复自定义 Marker 多步撤销、侧边文字/文本框拖拽、多行编辑、截断 TIFF/损坏项目拦截、kb 小数精度与 WebKit 连续输入竞态等细节问题。'
+  ],en:[
+    'Condition rows now support custom text (e.g. 5×, 50×, 24 h): single-click still cycles + / − / blank, while double-click, Shift+click or Tab/Enter edits cells inline on desktop and phone.',
+    'Prevented overlay collisions between export reminders, warnings, toasts and selection bars on narrow desktops; moved Review-bands banner over the raw image and improved dark-gel arrow legibility.',
+    'Hardened custom-ladder multi-step undo, label/note dragging, truncated TIFF and malformed project handling, honest kb formatting and WebKit rapid keyboard editing.'
+  ]},
   {version:'0.6.19',date:'2026-12-14',zh:[
     '新增“保留标注，更换底图”（同尺寸原位并入曝光条，异尺寸新胶自动映射名称、分组、条件与 Marker 型号）及成图“沿用最近项目”一键套用。',
     '单道输入自动记忆常用泳道名供点选/联想填入；“批量粘贴”打开即按一行一道预填当前名称，保留未改动泳道格式且兼容 Excel/逗号粘贴。',

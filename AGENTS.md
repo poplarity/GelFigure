@@ -4,11 +4,11 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first (no build step, bilingual strings, ladder sources, `npm test`). This file adds what is not obvious from the code: how the pieces fit, the rules that keep the project healthy, how releases are made, and what is still open.
 
-## 接手状态 / Handover checkpoint — 2026-12-14
+## 接手状态 / Handover checkpoint — 2026-12-26
 
-- **已发布 v0.6.19**：包含两批已验收迭代——① 局部放大框（`×2 / ×3 / ×4`）支持右侧/下方/左侧停靠与成图直接拖拽微调（`insetPos`、`insetDx`、`insetDy`，按 SVG 文档顺序分层合成位图与纯矢量图注，栅格化 SVG Blob 保持零 `<image>` 标签），以及格式感知的低有效 DPI 通俗引导与导出前检查一键改导可编辑 PPTX；② 统一标注复用（「保留标注，更换底图」同尺寸原位并入曝光条 100% 保留、异尺寸重跑胶自动检测后映射名称/分组/条件/同型 Marker 型号与版式；成图「沿用最近项目」只读历史元数据一键套用且防跨胶型复活已删型号、防短项目残留旧名、带异步状态身份校验）、单道常用泳道名 `PrefStorage` 自动记忆候选与「批量粘贴」一行一道预填保格式（兼容带尾换行的 Excel 制表符与逗号粘贴），以及型号选择弹窗与库管理区直接删除自定义 Marker（在用型号自动回退默认/星标型号并清理预设残留，支持撤销）。以标签 [`v0.6.19`](https://github.com/poplarity/GelFigure/tree/v0.6.19) 为准；上一个正式版保留在 [`release/0.6.18`](https://github.com/poplarity/GelFigure/tree/release/0.6.18)，请勿覆盖。
+- **已发布 v0.6.20**：新增条件行内联自定义文字（保留单击 `+ / − / 空` 秒切，双击 / `Shift+单击` / `Tab`→`Enter` 连续录入如 `5×`、`50×`、`24 h`，编辑条提供 `填写各道值 →` 与 `+ / − / 清空` 快捷按钮并兼容手机端与四格式导出；同级分组横线保持论文规范的严格统一水平基线），动态协调桌面底栏浮层（`#selBar` / `#toasts` / `#warnings` / 右下角 `.export-thanks` 零重叠零遮挡 `#figureTools`），优化核对条带横幅定位、暗色胶图箭头标签对比度与手机端 `点按 / Tap` 交互；同步加固自定义 Marker 累积撤销状态机、旧版/未来版项目结构校验、`setOrient` 与 `agent/` 契约、侧边文字/文本框拖拽、WebKit 快速 `Enter → Esc` 竞态、`kb` 小数精度、截断 TIFF 拒绝、PNG/JPEG 源密度读取与完整 `processingLog`。以标签 [`v0.6.20`](https://github.com/poplarity/GelFigure/tree/v0.6.20) 为准；上一个正式版保留在 [`release/0.6.19`](https://github.com/poplarity/GelFigure/tree/release/0.6.19)，请勿覆盖。
 - **`dev` 与 `main` 在本次发布时一致**。接手前检查实时分支、工作区和用户最新要求；本节是发布快照。
-- **验证范围**：三浏览器完整回归（Chromium / Firefox / WebKit 各 300 项，共 900 项）与本地 Agent 套件（80/80 通过）均在 `v0.6.19` 提交前跑通；新增 `tests/inset-dpi-ux.mjs` 与 `tests/reuse-lanes-marker-delete.mjs` 覆盖放大框停靠/拖拽/分层栅格合成、低 DPI 引导、同尺寸/异尺寸换图留标注、沿用最近项目、常用名记忆与批量预填、自定义 Marker 在用删除回退及四格式真实导出。原生 macOS Safari 的 `safaridriver` 未开启远程自动化，手机端仍为模拟触屏视口验证，PPTX 通过 ZIP/XML 结构与位置校验（仍需在原生桌面 PowerPoint 抽检）。
+- **验证范围**：三浏览器完整回归（Chromium / Firefox / WebKit 各 317 项，共 951 项，0 失败）与本地 Agent 套件（80/80 通过，1 项常规 portable 跳过）均在 `v0.6.20` 发布前无并发跑通；新增 `tests/layout-conditions.mjs` 与 `tests/robustness-audit.mjs` 守护条件行自定义文字、同级分组水平对齐、多步自定义 Marker 撤销、项目兼容、拖拽、TIFF/密度边界与桌面/手机浮层布局。原生 macOS Safari.app、真机 iPhone 触摸及桌面 PowerPoint 渲染仍需人工抽检。
 - **GitHub issue #1（Pierce 26610）** 已在 v0.6.14 发布：116 / 66.2 / 45 / 35 / 25 / 18.4 / 14.4 kDa，7 条带、无加亮参考带，来源 MAN0011769。
 
 ## v0.6.17 maintenance notes (Agent tools & web presets)
