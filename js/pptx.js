@@ -115,7 +115,13 @@
     host.style.cssText = 'position:fixed;left:-100000px;top:0;opacity:0;pointer-events:none';
     host.appendChild(svg); document.body.appendChild(host);
     const objects = [], sc = fig.scale;
-    const add = o => { o.name = o.name || `GelFigure ${o.kind} ${objects.length + 1}`; objects.push(o); };
+    const usedNames = new Set();
+    const add = o => {
+      let name = o.name || `GelFigure ${o.kind} ${objects.length + 1}`;
+      if (usedNames.has(name)) { let k = 2; while (usedNames.has(`${name} (${k})`)) k++; name = `${name} (${k})`; }
+      o.name = name; usedNames.add(name); objects.push(o);
+    };
+    let insetCount = 0;
     function text(nodes, m) {
       const first = nodes[0], pt = num(first, 'font-size', 7), anchor = first.getAttribute('text-anchor') || 'start';
       const boxes = nodes.map(n => n.getBBox()), widest = Math.max(...boxes.map(b => b.width));
@@ -127,9 +133,9 @@
       const insetTop=rich?Math.max(0,y0-Math.min(...boxes.map(b=>b.y))):0,y=y0-insetTop;
       const h=Math.max((nodes.length-1)*leading+pt*1.3+insetTop,rich?Math.max(...boxes.map(b=>b.y+b.height))-y:0);
       const lines = nodes.map(getRuns);
-      add(Object.assign({ kind: 'text', name: lines.map(r => r.map(s => s.text).join('')).join(' / ').slice(0, 100), fontFamily: fig.fontFamily, pt, lines, leading, insetTop,align: { middle: 'ctr', end: 'r', start: 'l' }[anchor] || 'l' }, transformedBox(x, y, w, h, m)));
+      add(Object.assign({ kind: 'text', name: (lines.map(r => r.map(s => s.text).join('')).map(s => s.trim()).filter(Boolean).join(' ') || 'Text').slice(0, 100), fontFamily: fig.fontFamily, pt, lines, leading, insetTop,align: { middle: 'ctr', end: 'r', start: 'l' }[anchor] || 'l' }, transformedBox(x, y, w, h, m)));
     }
-    function image(region, m, inset) {
+    function image(region, m, inset, insNo = 1) {
       // White gaps in a composed inset must remain white even if that inset overlays another object.
       if (inset) add(Object.assign({ kind: 'rect', fill: '#fff', stroke: 'none' }, transformedBox(region.x, region.y, region.w, region.h, m)));
       gel.segs.forEach((seg, i) => {
@@ -140,7 +146,8 @@
         const sw = (x1 - x0) / sc, sh = (y1 - y0) / sc;
         const p0 = m.transformPoint({ x: x0, y: y0 }), p1 = m.transformPoint({ x: x1, y: y1 });
         const pct = x => Math.round(x * 100000);
-        add({ kind: 'picture', name: `${inset ? 'Enlarged region' : 'Gel'} ${i + 1} (editable crop)`, x: p0.x, y: p0.y, w: p1.x - p0.x, h: p1.y - p0.y,
+        const pname = inset ? `Enlarged region ${insNo}${gel.segs.length > 1 ? ` part ${i + 1}` : ''} (editable crop)` : `Gel ${i + 1} (editable crop)`;
+        add({ kind: 'picture', name: pname, x: p0.x, y: p0.y, w: p1.x - p0.x, h: p1.y - p0.y,
           crop: { l: pct(sx / fullW), t: pct(sy / fullH), r: pct((fullW - sx - sw) / fullW), b: pct((fullH - sy - sh) / fullH) } });
       });
     }
@@ -155,7 +162,7 @@
         const v = el.viewBox.baseVal;
         if (!el.hasAttribute('viewBox') || el.children.length !== 1 || el.firstElementChild.localName !== 'image') throw new Error('Unsupported PPTX inset');
         const map = m.translate(num(el, 'x'), num(el, 'y')).scale(num(el, 'width') / v.width, num(el, 'height') / v.height).translate(-v.x, -v.y);
-        image({ x: v.x, y: v.y, w: v.width, h: v.height }, map, true);
+        image({ x: v.x, y: v.y, w: v.width, h: v.height }, map, true, ++insetCount);
       } else if (tag === 'image') image({ x: 0, y: 0, w: fig.gelW, h: fig.gelH }, m, false);
       else if (tag === 'text') text([el], m);
       else if (tag === 'line') {

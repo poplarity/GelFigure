@@ -329,12 +329,14 @@
   // minimal summary embedded in exported rasters: the figure carries its own audit trail
   function summaryText(S) {
     const A = G.App, k = A.clipStats();
+    const range = A.laneRange();
+    const inRange = i => !range || (i >= range[0] && i <= range[1]);
     return JSON.stringify({
       tool: 'GelFigure ' + A.VERSION, source: S.file.name, sha256: S.file.sha256,
       figureFont: G.Render.fontName(S.style.fontFamily),
       rotationDeg: S.rotation, orientation: S.orient || null, display: A.displayInfo(), levels: A.displayLevels(S), effectiveGelDpi: Math.round(A.effectiveDpi()),
       sensorSaturatedFrac: A.isColour(S) ? null : +k.sensorFrac.toFixed(5), levelClippedFrac: +A.bandClipFrac().toFixed(5),
-      splicedLanes: S.lanes.map((l, i) => (l.hidden ? i + 1 : null)).filter(v => v != null),
+      splicedLanes: S.lanes.map((l, i) => (l.hidden && inRange(i) ? i + 1 : null)).filter(v => v != null),
       disclosure: legendHints(S).join(' ')
     });
   }
@@ -462,8 +464,10 @@
     ctx.fillText(info, fs * 0.5, H + top + fs * 1.2, W - fs);
     const key = S.lanes.map((l, i) => `${l.hidden ? 'X' : i + 1}: ${l.name || '—'}`).join('   ');
     ctx.fillText(key, fs * 0.5, H + top + fs * 2.4, W - fs);
-    const dpi = Math.round(S.file.dpi) || 300;
-    c.toBlob(async b => download(await pngDecorate(b, dpi, { Software: 'GelFigure ' + G.App.VERSION, Description: summaryText(S) }), name), 'image/png');
+    // Keep the source's own pixel density when the file recorded one; never stamp a made-up 300 dpi.
+    // With no density available the pHYs chunk is omitted rather than claiming a false physical size.
+    const srcDpi = Number.isFinite(+S.file.dpi) && +S.file.dpi > 0 ? Math.round(+S.file.dpi) : 0;
+    c.toBlob(async b => download(await pngDecorate(b, srcDpi, { Software: 'GelFigure ' + G.App.VERSION, Description: summaryText(S) }), name), 'image/png');
   }
 
   // the untouched bytes of the source file (byte-identical to what the imager wrote)
@@ -475,10 +479,17 @@
   function processingLog(S) {
     const A = G.App, k = A.clipStats(), r = A.laneRange();
     const bounds = G.Render.laneBounds(S.lanes, A.src.w);
+    const raw = A.rawSrc || A.src;
+    const wt = v => { const n = +v; return n === 500 || n === 600 || n === 700 ? n : 400; };
+    const numOrNull = v => v != null && v !== '' && Number.isFinite(+v) ? +v : null;
+    const R = A.renderState(false), geom = G.Render.gelGeometry(R, A.gelWidthMm()), geomSc = geom.W / geom.width;
+    const shownBoxes = new Map();
+    R.boxes.forEach(rb => { if ((geom.map(rb.x + rb.w, 'end') - geom.map(rb.x)) * geomSc > 0.01) shownBoxes.set(rb.k, rb); });
+    const clampOff = v => Math.round(G.Render.clampInsetOffset(v, geom.W, geom.H) * 100) / 100;
     return {
       tool: 'GelFigure', version: A.VERSION, exportedAt: new Date().toISOString(),
       environment: { userAgent: navigator.userAgent, figureFont: G.Render.fontName(S.style.fontFamily), fontFallbacks: G.Render.fontStack(S.style.fontFamily), fontsEmbedded: false },
-      source: { file: S.file.name, sha256: S.file.sha256, bytes: S.file.size, width: A.src.w, height: A.src.h, bitDepth: S.file.bits, dpi: S.file.dpi || null },
+      source: { file: S.file.name, sha256: S.file.sha256, bytes: S.file.size, width: raw.w, height: raw.h, orientedWidth: A.src.w, orientedHeight: A.src.h, bitDepth: S.file.bits, dpi: S.file.dpi || null },
       rotationDeg: S.rotation, autoRotationDeg: A.autoRotation, orientation: S.orient || null,
       crop: S.crop, figureWells: r ? [r[0] + 1, r[1] + 1] : null,
       display: A.displayInfo(),
@@ -491,39 +502,51 @@
         levelClippedHighPixels: k.high, levelClippedLowPixels: k.low,
         levelClippedOnBandSideFrac: A.bandClipFrac(), pixelsInCrop: k.n
       },
-      resolution: { gelWidthMm: A.gelWidthMm(), gelPixelsAcross: A.visibleWidthPx(), effectiveGelDpi: Math.round(A.effectiveDpi()), exportDpi: S.style.dpi },
-      lanes: S.lanes.map((l, i) => ({ well: i + 1, x: Math.round(l.x * 10) / 10, name: l.name,nameRuns:G.NameText.runs(l),nameStyle:G.NameText.style(l.nameStyle),removedFromFigure: !!l.hidden,
+      resolution: { gelWidthMm: A.gelWidthMm(), gelPixelsAcross: A.composedWidthPx(), effectiveGelDpi: Math.round(A.effectiveDpi()), exportDpi: S.style.dpi },
+      lanes: S.lanes.map((l, i) => ({ well: i + 1, x: Math.round(l.x * 10) / 10, name: l.name,nameRuns:G.NameText.runs(l),nameStyle:G.NameText.style(l.nameStyle),weight: wt(l.weight),removedFromFigure: !!l.hidden,
         removal: l.hidden ? { reason: l.hiddenReason || 'manual', xFrom: Math.round(bounds[i][0]), xTo: Math.round(bounds[i][1]) } : undefined })),
       gel: { type: A.gelKind(), sizeUnit: A.sizeUnit(), detection: A.gelDetection ? { kind: A.gelDetection.kind, confidence: Math.round((A.gelDetection.confidence || 0) * 100) / 100, manual: !!A.gelDetection.manual, reasons: (A.gelDetection.reasons || []).map(r => A.gelReasonText(r)).filter(Boolean) } : null },
       annotationColours: { default:'black; region boxes use white on a dark gel', red:'#d32f2f' },
-      markers: S.markers.map(m => ({ well: m.lane + 1, ladder: (G.Ladders.get(m.ladderId) || {}).name, unit: m.unit, color:m.color==='red'?'red':'default', fitScore: m.score, calibrationEnabled:m.calibrationEnabled!==false, bands: m.bands.map(b => ({ bp: b.bp, y: Math.round(b.y * 10) / 10, autoMatched: b.matched, manual: b.manual, labelled: b.show, color:b.color==='red'?'red':'inherit' })) })),
+      markers: S.markers.map(m => ({ well: m.lane + 1, ladder: (G.Ladders.get(m.ladderId) || {}).name, unit: m.unit, side: m.side || 'auto', color:m.color==='red'?'red':'default', weight: wt(m.weight), fitScore: m.score, calibrationEnabled:m.calibrationEnabled!==false, bands: m.bands.map(b => ({ bp: b.bp, y: Math.round(b.y * 10) / 10, autoMatched: b.matched, manual: b.manual, labelled: b.show, color:b.color==='red'?'red':'inherit' })) })),
       arrows: S.arrows.map(a => {
         const e = A.estimateInfo(a.y);
         const isBp = A.sizeUnit() === 'bp';
-        return { text: a.text, y: Math.round(a.y * 10) / 10, label: A.arrowLabel(a), symbol: a.sym || 'arrow', side: a.side || 'auto', userSize: a.sizeText || null, color:a.color==='red'?'red':'default',
+        return { text: a.text, y: Math.round(a.y * 10) / 10, label: A.arrowLabel(a), symbol: a.sym || 'arrow', side: a.side || 'auto', userSize: a.sizeText || null, color:a.color==='red'?'red':'default', weight: wt(a.weight), fontPt: numOrNull(a.pt),
           estimatedSize: e ? Math.round(e.bp * 10) / 10 : null, sizeUnit: A.sizeUnit(), estimatedBp: e && isBp ? Math.round(e.bp) : undefined,
           extrapolated: e ? e.extrap : null, markersDisagree: e ? e.disagree : null, markersUsed: e ? e.used.map(i => i + 1) : [],
           perMarker: e ? e.perMarker.map(p => ({ well: p.lane + 1, size: Math.round(p.bp * 10) / 10, bp: Math.round(p.bp), extrapolated: p.extrap })) : [] };
       }),
-      groups: S.groups.map(g => ({ fromWell: Math.min(g.from, g.to) + 1, toWell: Math.max(g.from, g.to) + 1, text: g.text, fontPt: g.pt || null, color:g.color==='red'?'red':'default' })),
-      regionBoxes: (S.boxes || []).map(b => {
+      groups: S.groups.map(g => ({ fromWell: Math.min(g.from, g.to) + 1, toWell: Math.max(g.from, g.to) + 1, text: g.text, fontPt: numOrNull(g.pt), weight: wt(g.weight), color:g.color==='red'?'red':'default' })),
+      regionBoxes: (S.boxes || []).map((b, k) => {
         const pos = G.Render.insetPos(b.insetPos);
-        const dx = Number.isFinite(+b.insetDx) ? Math.round(+b.insetDx * 100) / 100 : 0;
-        const dy = Number.isFinite(+b.insetDy) ? Math.round(+b.insetDy * 100) / 100 : 0;
+        const shown = shownBoxes.has(k), zoomed = shown && b.zoom >= 2;
+        const dx = zoomed ? clampOff(b.insetDx) : 0;
+        const dy = zoomed ? clampOff(b.insetDy) : 0;
         return {
           text: b.text, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h),
-          dashed: b.dash !== false, enlarged: b.zoom >= 2 ? b.zoom : null,
-          ...(b.zoom >= 2 ? { insetPosition: pos, ...(dx || dy ? { insetOffsetPt: { x: dx, y: dy } } : {}) } : {}),
+          dashed: b.dash !== false, rendered: shown, enlarged: zoomed ? b.zoom : null,
+          ...(zoomed ? { insetPosition: pos, ...(dx || dy ? { insetOffsetPt: { x: dx, y: dy } } : {}) } : {}),
+          fontPt: numOrNull(b.pt), weight: wt(b.weight),
           color: b.color === 'red' ? 'red' : 'default'
         };
       }),
       brackets: (S.brackets || []).map(b => {
         const s1 = A.estimateBp(Math.min(b.y1, b.y2)), s2 = A.estimateBp(Math.max(b.y1, b.y2));
-        return { text: b.text, y1: Math.round(b.y1), y2: Math.round(b.y2), side: b.side || 'auto', color:b.color==='red'?'red':'default',
+        return { text: b.text, y1: Math.round(b.y1), y2: Math.round(b.y2), side: b.side || 'auto', color:b.color==='red'?'red':'default', fontPt: numOrNull(b.pt), weight: wt(b.weight),
           sizeRange: s1 && s2 ? { from: Math.round(s2 * 10) / 10, to: Math.round(s1 * 10) / 10, unit: A.sizeUnit() } : null };
       }),
-      sideText: (S.labels || []).map(t => ({ text: t.text, position: t.pos, color:t.color==='red'?'red':'default' })),
-      conditions: S.conditions, style: S.style,
+      sideText: (S.labels || []).map(t => ({ text: t.text, position: t.pos, at: numOrNull(t.at), angle: numOrNull(t.angle), fontPt: numOrNull(t.pt), weight: wt(t.weight), color:t.color==='red'?'red':'default' })),
+      notes: (S.notes || []).map(n => ({
+        kind: n.kind === 'arrow' ? 'arrow' : 'text', text: n.text || '',
+        x: Math.round(n.x), y: Math.round(n.y), angle: numOrNull(n.angle) != null ? Math.round(+n.angle) : 0,
+        arrow: n.arrow === true, arrowAngle: numOrNull(n.arrowAngle) != null ? Math.round(+n.arrowAngle) : null,
+        arrowLen: numOrNull(n.arrowLen) != null ? Math.round(+n.arrowLen * 1000) / 1000 : null,
+        len: numOrNull(n.len) != null ? Math.round(+n.len * 1000) / 1000 : null,
+        background: n.bg === 'white' ? 'white' : 'none', border: n.border === true, align: n.align || 'center',
+        fontPt: numOrNull(n.pt), weight: wt(n.weight), color: n.color === 'red' ? 'red' : 'default'
+      })),
+      conditions: (S.conditions || []).map(c => Object.assign({}, c, { pt: numOrNull(c.pt), weight: wt(c.weight) })),
+      style: Object.assign({}, S.style, { gelWidthMm: A.gelWidthMm() }),
       legendHints: legendHints(S)
     };
   }
@@ -532,8 +555,9 @@
   // lanes are left out
   function legendHints(S) {
     const h = [];
-    const A = G.App, R = A.renderState(false);
-    const cut = S.lanes.map((l, i) => (l.hidden ? i + 1 : null)).filter(v => v != null);
+    const A = G.App, R = A.renderState(false), range = A.laneRange();
+    const inRange = i => !range || (i >= range[0] && i <= range[1]);
+    const cut = S.lanes.map((l, i) => (l.hidden && inRange(i) ? i + 1 : null)).filter(v => v != null);
     if (cut.length) h.push(`Lane${cut.length > 1 ? 's' : ''} ${cut.join(', ')} ${cut.length > 1 ? 'were' : 'was'} removed from the same gel; splice sites are indicated by ` + (S.style.spliceStyle === 'line' ? 'lines.' : 'white gaps.'));
     const lv = A.displayLevels(S);
     if (A.isColour(S)) h.push('Original colours are retained as 8-bit RGB; grayscale contrast, inversion and gamma settings were not applied.');
@@ -542,15 +566,18 @@
     if (syms.has('star')) h.push('Asterisks (*) indicate non-specific bands.');
     if (syms.has('hash')) h.push('# indicates [describe, e.g. degradation products].');
     if (syms.has('dagger')) h.push('† indicates [describe].');
-    // the inset is shrunk to the gel height when the enlarged box would be taller than the gel
-    R.boxes.filter(b => b.zoom >= 2).forEach(b => {
+    // the inset is shrunk to the gel height when the enlarged box would be taller than the gel;
+    // a box hidden inside a cut lane collapses at the splice and is not drawn
+    const geom = G.Render.gelGeometry(R, A.gelWidthMm()), geomSc = geom.W / geom.width;
+    const boxShown = b => (geom.map(b.x + b.w, 'end') - geom.map(b.x)) * geomSc > 0.01;
+    R.boxes.filter(b => b.zoom >= 2 && boxShown(b)).forEach(b => {
       const z = Math.round(Math.min(b.zoom, S.crop.h / b.h) * 10) / 10;
       const pos = G.Render.insetPos(b.insetPos);
       const where = pos === 'bottom' ? 'below' : pos === 'left' ? 'on the left' : 'on the right';
       h.push(`The boxed region${b.text ? ` (${b.text})` : ''} is shown enlarged ${z}× ${where}.`);
     });
     if (lv.gamma !== 1) h.push(`A non-linear gamma adjustment (γ = ${lv.gamma}) was applied to the whole image.`);
-    const shown = S.markers.filter(m => !S.lanes[m.lane].hidden && G.Ladders.get(m.ladderId));
+    const shown = S.markers.filter(m => S.lanes[m.lane] && !S.lanes[m.lane].hidden && inRange(m.lane) && G.Ladders.get(m.ladderId));
     const ladName = m => G.Ladders.get(m.ladderId).name.replace(/\s*\(.*\)/, '');
     const names = [...new Set(shown.map(ladName))];
     const kind = A.gelKind() === 'protein' ? 'molecular-weight markers' : 'DNA ladders';

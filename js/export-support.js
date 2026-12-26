@@ -9,6 +9,7 @@
   };
   const $=id=>document.getElementById(id),L=G.L;
   const desktop=document.createElement('aside');desktop.id='exportThanks';desktop.className='export-thanks hidden';desktop.setAttribute('role','status');document.body.appendChild(desktop);
+  G.UI.observeOverlay?.(desktop);
   const mobile=document.createElement('div');mobile.id='exportThanksMobile';mobile.className='export-thanks-mobile hidden';document.querySelector('#resultSheet .rs-done').before(mobile);
   const hub=document.createElement('div');hub.id='communityDlg';hub.className='dlg hidden';document.body.appendChild(hub);let hubOpener=null;
   const url=value=>{try{const u=new URL(value);return u.protocol==='https:'?u.href:'';}catch(_){return '';}};
@@ -34,10 +35,11 @@
     qr.onload=()=>{if(qr.src.startsWith('data:image/png'))return;const canvas=document.createElement('canvas');canvas.width=qr.naturalWidth*2;canvas.height=qr.naturalHeight*2;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(qr,0,0,canvas.width,canvas.height);const png=canvas.toDataURL('image/png');qr.src=png;save.href=png;save.hidden=false;};
     $('sponsorStar').href=links.star;$('sponsorClose').onclick=closeSponsor;sponsor.classList.remove('hidden');$('sponsorClose').focus();
   }
-  sponsor.addEventListener('click',e=>{if(e.target===sponsor)closeSponsor();});
+  sponsor.addEventListener('click',e=>{if(e.target===sponsor&&G.UI.backdropClick(e))closeSponsor();});
   sponsor.addEventListener('keydown',e=>{
+    if(e.isComposing||e.keyCode===229)return;
     if(e.key==='Escape'){e.stopPropagation();closeSponsor();}
-    if(e.key==='Tab'){const items=[...sponsor.querySelectorAll('button,a[href]')].filter(el=>el.getClientRects().length),first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
+    if(e.key==='Tab')G.UI.trapTab(e,sponsor);
   });
   function action(kind,label){
     if(kind==='feedback'){const b=document.createElement('button');b.type='button';b.dataset.support=kind;b.className='btn sm';b.textContent=label;b.onclick=()=>G.Feedback.open(b);return b;}
@@ -56,10 +58,19 @@
     $('communityClose').onclick=closeHub;hub.classList.remove('hidden');$('communityClose').focus();
   }
   $('btnCommunity').onclick=()=>openHub($('btnCommunity'));
-  hub.addEventListener('click',e=>{if(e.target===hub)closeHub();});hub.addEventListener('keydown',e=>{
+  hub.addEventListener('click',e=>{if(e.target===hub&&G.UI.backdropClick(e))closeHub();});hub.addEventListener('keydown',e=>{
+    if(e.isComposing||e.keyCode===229)return;
     if(e.key==='Escape'){e.stopPropagation();closeHub();}
-    if(e.key==='Tab'){const list=[...hub.querySelectorAll('button,a[href]')].filter(el=>el.getClientRects().length),first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
+    if(e.key==='Tab')G.UI.trapTab(e,hub);
   });
+  let autoTimer=0, autoHover=false, autoFocus=false;
+  function clearAuto(){clearTimeout(autoTimer);autoTimer=0;}
+  function armAuto(ms){clearTimeout(autoTimer);autoTimer=setTimeout(()=>{autoTimer=0;if(!autoHover&&!autoFocus){desktop.classList.add('hidden');G.UI.layoutOverlays?.();}},ms);}
+  function refreshAuto(){clearAuto();if(desktop.classList.contains('hidden')||autoHover||autoFocus||!$('resultSheet').classList.contains('hidden'))return;armAuto(14000);}
+  desktop.addEventListener('pointerenter',()=>{autoHover=true;clearAuto();});
+  desktop.addEventListener('pointerleave',()=>{autoHover=false;if(!autoFocus)armAuto(9000);});
+  desktop.addEventListener('focusin',()=>{autoFocus=true;clearAuto();});
+  desktop.addEventListener('focusout',e=>{if(desktop.contains(e.relatedTarget))return;autoFocus=false;if(!autoHover)armAuto(9000);});
   function render(host,closable){
     host.replaceChildren();
     const title=document.createElement('strong');title.textContent=L('这张图，做得还顺手吗？','Did making this figure go smoothly?');host.appendChild(title);
@@ -68,16 +79,17 @@
     for(const [kind,label] of [['feedback',L('留下反馈','Leave feedback')],['sponsor',L('赞助作者','Support the author')],['star','GitHub Star']]){const a=action(kind,label);if(a)actions.appendChild(a);}
     if(!url(links.sponsor))text.textContent=L('欢迎反馈使用问题和建议，帮助工具继续改进。','Share issues or suggestions to help improve the tool.');
     const hint=document.createElement('small');hint.className='support-hint';hint.textContent=L('关闭后，也可从顶栏“反馈 / 支持”再次打开。','You can reopen these options from Feedback / support in the top bar.');host.appendChild(hint);
-    if(closable){const close=document.createElement('button');close.type='button';close.className='support-close';close.textContent='×';close.setAttribute('aria-label',L('关闭此提示','Dismiss this reminder'));close.onclick=()=>desktop.classList.add('hidden');host.appendChild(close);}
+    if(closable){const close=document.createElement('button');close.type='button';close.className='support-close';close.textContent='×';close.setAttribute('aria-label',L('关闭此提示','Dismiss this reminder'));close.onclick=()=>{desktop.classList.add('hidden');clearAuto();G.UI.layoutOverlays?.();};host.appendChild(close);}
   }
   function show(){
     if(!G.App.S)return;
     if(!$('resultSheet').classList.contains('hidden')){render(mobile,false);mobile.classList.remove('hidden');return;}
-    render(desktop,true);desktop.classList.remove('hidden');
+    autoHover=false;autoFocus=false;
+    render(desktop,true);desktop.classList.remove('hidden');G.UI.layoutOverlays?.();refreshAuto();
   }
   G.addEventListener('gelfigure-figure-exported',show);
   new MutationObserver(()=>{if($('resultSheet').classList.contains('hidden'))mobile.classList.add('hidden');}).observe($('resultSheet'),{attributes:true,attributeFilter:['class']});
-  function language(){closeSponsor();$('btnCommunity').setAttribute('aria-label',L('反馈与支持','Feedback and support'));if(!hub.classList.contains('hidden'))openHub(hubOpener);if(!desktop.classList.contains('hidden'))render(desktop,true);if(!mobile.classList.contains('hidden'))render(mobile,false);}
+  function language(){closeSponsor();$('btnCommunity').setAttribute('aria-label',L('反馈与支持','Feedback and support'));if(!hub.classList.contains('hidden'))openHub(hubOpener);if(!desktop.classList.contains('hidden')){render(desktop,true);G.UI.layoutOverlays?.();refreshAuto();}if(!mobile.classList.contains('hidden'))render(mobile,false);}
   G.I18N.onChange(language);language();
   G.ExportSupport={show,links,openHub};
 })(window);

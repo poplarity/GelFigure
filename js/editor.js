@@ -196,14 +196,17 @@
       ctx.fillStyle = '#fff'; ctx.strokeStyle = TEAL; ctx.lineWidth = 1.5;
       roundRect(ctx, p1.x - 4, p1.y - 4, 8, 8, 2); ctx.fill(); ctx.stroke();   // resize handle
       const t = (bx.text || G.L('区域框', 'Box')) + (bx.zoom >= 2 ? `  ×${bx.zoom}` : '');
-      ctx.fillStyle = TEAL; ctx.fillText(t, p0.x + 2, p0.y - 5);
+      const tw = ctx.measureText(t).width, tx = Math.max(4, Math.min(p0.x + 2, w - tw - 4));
+      const ty = p0.y - 5 < 11 ? p1.y + 14 : p0.y - 5;
+      ctx.fillStyle = TEAL; ctx.fillText(t, tx, ty);
     });
     (S.brackets || []).forEach((br, k) => {
       const ya = toScr(0, br.y1).y, yb = toScr(0, br.y2).y, sel = App.selAnno && App.selAnno.kind === 'bracket' && App.selAnno.k === k;
       ctx.strokeStyle = TEAL; ctx.lineWidth = sel ? 2.4 : 1.4; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(a.x, ya); ctx.lineTo(b.x, ya); ctx.moveTo(a.x, yb); ctx.lineTo(b.x, yb); ctx.stroke(); ctx.setLineDash([]);
       ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(b.x + 6, ya); ctx.lineTo(b.x + 12, ya); ctx.lineTo(b.x + 12, yb); ctx.lineTo(b.x + 6, yb); ctx.stroke();
-      ctx.fillStyle = TEAL; ctx.fillText(br.text || G.L('括号', 'Bracket'), b.x + 16, (ya + yb) / 2 + 4);
+      const bt = br.text || G.L('括号', 'Bracket'), btx = Math.max(4, Math.min(b.x + 16, w - ctx.measureText(bt).width - 4));
+      ctx.fillStyle = TEAL; ctx.fillText(bt, btx, (ya + yb) / 2 + 4);
     });
     // notes written on the gel (orange: they belong to the image, not to the figure margin)
     const ORANGE = '#ea580c';
@@ -229,7 +232,8 @@
         }
         ctx.setLineDash([4, 3]); ctx.strokeRect(p.x - 7, p.y - 7, 14, 14); ctx.setLineDash([]);
         ctx.font = '600 11px -apple-system, Segoe UI, Arial, sans-serif'; ctx.textAlign = 'left';
-        ctx.fillText((n.text || G.L('自由文本框', 'Text box')).split('\n')[0], p.x + 11, p.y - 8);
+        const nt = (n.text || G.L('自由文本框', 'Text box')).split('\n')[0];
+        ctx.fillText(nt, Math.max(4, Math.min(p.x + 11, w - ctx.measureText(nt).width - 4)), Math.max(12, p.y - 8));
       }
     });
     // rubber band while drawing a new box / bracket
@@ -252,10 +256,15 @@
       const est = App.estimateBp(ar.y);
       const t = (ar.text || G.L('箭头', 'Arrow')) + (est ? `  ≈${App.fmtSize(est)}` : '');
       const tw = ctx.measureText(t).width;
-      ctx.fillStyle = 'rgba(192,38,211,.12)';
-      roundRect(ctx, b.x + 17, y - 9, tw + 12, 18, 6); ctx.fill();
-      ctx.fillStyle = '#86198f';
-      ctx.fillText(t, b.x + 23, y + 3.8);
+      let lx = b.x + 17;
+      if (lx + tw + 12 > w - 4) lx = Math.max(4, b.x - 17 - (tw + 12));
+      const dark = App.displayDark();
+      ctx.fillStyle = dark ? 'rgba(15,23,42,.84)' : 'rgba(255,255,255,.92)';
+      ctx.strokeStyle = dark ? 'rgba(244,114,182,.65)' : 'rgba(192,38,211,.45)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, lx, y - 9, tw + 12, 18, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = dark ? '#f5d0fe' : '#701a75';
+      ctx.fillText(t, lx + 6, y + 3.8);
     });
   }
   function trunc(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }

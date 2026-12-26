@@ -17,6 +17,43 @@
   // where things are, in words that fit the layout on screen
   const P = (desk, ph) => (isPhone() ? ph : desk);
 
+  /* Dialogs and sheets: a backdrop click closes only when the press started on the backdrop
+   * (so selecting text in an input and releasing outside never dismisses the dialog). */
+  let backdropDown = null;
+  document.addEventListener('pointerdown', e => {
+    const t = e.target;
+    backdropDown = t && t.classList && (t.classList.contains('dlg') || t.classList.contains('sheet-wrap')) ? t : null;
+  }, true);
+  document.addEventListener('click', () => { setTimeout(() => { backdropDown = null; }, 0); }, true);
+  function backdropClick(e) {
+    const t = e.target;
+    if (!t || !t.classList || !(t.classList.contains('dlg') || t.classList.contains('sheet-wrap'))) return false;
+    return e.detail === 0 || backdropDown === t;
+  }
+  const modalOpen = () => !!document.querySelector('.dlg:not(.hidden), .sheet-wrap:not(.hidden)');
+  // Deterministic keyboard trap for modal dialogs. Moving focus ourselves keeps links reachable in
+  // Safari/WebKit (where Tab skips <a href> by default) and never lets focus fall through to the page.
+  function trapTab(e, container) {
+    if (!e || e.key !== 'Tab') return;
+    const sel = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex]:not([tabindex="-1"])';
+    const els = [...container.querySelectorAll(sel)].filter(el => {
+      if (el.disabled || el.tabIndex < 0 || el.hidden || el.type === 'hidden') return false;
+      if (!el.getClientRects().length) return false;
+      const cs = getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    });
+    e.preventDefault();
+    if (!els.length) return;
+    const active = document.activeElement;
+    let idx = els.indexOf(active);
+    if (idx < 0) idx = els.findIndex(el => el.contains(active));
+    let next;
+    if (idx < 0) next = e.shiftKey ? els.length - 1 : 0;
+    else if (e.shiftKey) next = idx <= 0 ? els.length - 1 : idx - 1;
+    else next = idx === els.length - 1 ? 0 : idx + 1;
+    els[next].focus({ preventScroll: true });
+  }
+
   function storageNotice() {
     document.querySelectorAll('.storage-note').forEach(el => el.classList.toggle('hidden', G.PrefStorage.persistent));
   }
@@ -24,12 +61,103 @@
   storageNotice();
   if (location.protocol === 'file:') $('offlineDownload').hidden = true;
 
-  /* ---------- toasts / warnings ---------- */
+  /* ---------- toasts / warnings / desktop overlay stacking ---------- */
+  let overlayFrame = 0;
+  const OVERLAY_VARS = ['--toast-bottom', '--toast-left', '--toast-tx', '--warn-bottom', '--thanks-bottom'];
+  function setRootVar(name, val) {
+    const root = document.documentElement.style;
+    if (val == null) { if (root.getPropertyValue(name)) root.removeProperty(name); }
+    else if (root.getPropertyValue(name) !== val) root.setProperty(name, val);
+  }
+  function layoutOverlays() {
+    if (isPhone()) {
+      OVERLAY_VARS.forEach(k => setRootVar(k, null));
+      return;
+    }
+    const vh = window.innerHeight, vw = window.innerWidth, GAP = 10;
+    const boxOf = (el, requireChildren) => {
+      if (!el || el.classList.contains('hidden')) return null;
+      if (requireChildren && !el.children.length) return null;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+    const overlapX = (a, b, pad = 8) => a.left < b.right + pad && a.right > b.left - pad;
+
+    const sr = boxOf($('selBar'), false);
+    const tr = boxOf($('toasts'), true);
+    const wr = boxOf($('warnings'), true);
+    const xr = boxOf($('exportThanks'), false);
+
+    const selClear = sr ? Math.ceil(vh - sr.top) + GAP : 0;
+    const centeredT = tr ? { left: (vw - tr.width) / 2, right: (vw + tr.width) / 2, width: tr.width, height: tr.height } : null;
+
+    const computeVertical = tRect => {
+      let toastBottom = 24;
+      if (tRect && sr && overlapX(tRect, sr)) toastBottom = Math.max(toastBottom, selClear);
+      const toastClear = tRect ? toastBottom + Math.ceil(tRect.height) + GAP : 0;
+
+      let warnBottom = 16;
+      if (wr) {
+        if (sr && overlapX(wr, sr)) warnBottom = Math.max(warnBottom, selClear);
+        if (tRect && overlapX(wr, tRect)) warnBottom = Math.max(warnBottom, toastClear);
+      }
+      const warnClear = wr ? warnBottom + Math.ceil(wr.height) + GAP : 0;
+
+      let thanksBottom = 18;
+      if (xr) {
+        if (sr && overlapX(xr, sr)) thanksBottom = Math.max(thanksBottom, selClear);
+        if (tRect && overlapX(xr, tRect)) thanksBottom = Math.max(thanksBottom, toastClear);
+        if (wr && overlapX(xr, wr)) thanksBottom = Math.max(thanksBottom, warnClear);
+      }
+      return { toastBottom, warnBottom, thanksBottom };
+    };
+
+    let pos = computeVertical(centeredT);
+    let toastLeft = null, toastTx = null;
+
+    const ft = boxOf($('figureTools'), false);
+    const minTop = ft ? Math.ceil(ft.bottom) + 8 : 64;
+    if (centeredT && xr && (vh - pos.thanksBottom - xr.height < minTop)) {
+      const rightEdge = Math.min(xr.left, wr ? wr.left : Infinity);
+      if (rightEdge - GAP - 18 >= centeredT.width) {
+        const left = Math.max(18, Math.floor((rightEdge - GAP - centeredT.width) / 2));
+        toastLeft = left + 'px';
+        toastTx = '0px';
+        pos = computeVertical({ left, right: left + centeredT.width, width: centeredT.width, height: centeredT.height });
+      }
+    }
+
+    setRootVar('--toast-left', toastLeft);
+    setRootVar('--toast-tx', toastTx);
+    setRootVar('--toast-bottom', pos.toastBottom + 'px');
+    setRootVar('--warn-bottom', pos.warnBottom + 'px');
+    setRootVar('--thanks-bottom', pos.thanksBottom + 'px');
+  }
+  function scheduleOverlayLayout() {
+    if (overlayFrame) return;
+    overlayFrame = requestAnimationFrame(() => { overlayFrame = 0; layoutOverlays(); });
+  }
+  const overlayRO = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleOverlayLayout) : null;
+  const overlayMO = typeof MutationObserver === 'function' ? new MutationObserver(scheduleOverlayLayout) : null;
+  function observeOverlay(el) {
+    if (!el) return;
+    overlayRO?.observe(el);
+    overlayMO?.observe(el, { childList: true, attributes: true, attributeFilter: ['class'] });
+  }
+  observeOverlay($('selBar'));
+  observeOverlay($('toasts'));
+  observeOverlay($('warnings'));
+  window.addEventListener('resize', scheduleOverlayLayout);
+
   function toast(msg, ms) {
     const el = document.createElement('div');
     el.className = 'toast'; el.textContent = msg;
-    $('toasts').appendChild(el);
-    setTimeout(() => { el.style.transition = '.25s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 260); }, ms || 2400);
+    // newest at the bottom; cap the stack so a burst of messages never covers the figure
+    const box = $('toasts');
+    box.appendChild(el);
+    while (box.children.length > 3) box.removeChild(box.firstElementChild);
+    layoutOverlays();
+    setTimeout(() => { el.style.transition = '.25s'; el.style.opacity = '0'; setTimeout(() => { el.remove(); layoutOverlays(); }, 260); }, ms || 2400);
   }
   const dismissed = new Set();
   function showWarnings(items) {
@@ -38,10 +166,11 @@
     (items || []).filter(w => !dismissed.has(w)).slice(0, 3).forEach(w => {
       const d = document.createElement('div');
       d.innerHTML = `<span>⚠ ${esc(w)}</span>`;
-      const x = document.createElement('button'); x.textContent = '×'; x.title = L('不再提示', 'Dismiss');
-      x.onclick = () => { dismissed.add(w); d.remove(); if (S()) updatePreview(); };
+      const x = document.createElement('button'); x.textContent = '×'; x.title = L('不再提示', 'Dismiss'); x.setAttribute('aria-label', L('不再提示', 'Dismiss'));
+      x.onclick = () => { dismissed.add(w); d.remove(); layoutOverlays(); if (S()) updatePreview(); };
       d.appendChild(x); box.appendChild(d);
     });
+    layoutOverlays();
   }
 
   /* ---------- helpers ---------- */
@@ -100,18 +229,12 @@
       $('rcKeep').focus({ preventScroll: true });
     });
   }
-  $('replaceChoiceDlg').addEventListener('click', e => { if (e.target === $('replaceChoiceDlg') && rcSession) rcSession.close(null); });
+  $('replaceChoiceDlg').addEventListener('click', e => { if (e.target === $('replaceChoiceDlg') && rcSession && backdropClick(e)) rcSession.close(null); });
   $('replaceChoiceDlg').addEventListener('keydown', e => {
     if (e.isComposing) return;
     e.stopPropagation();
     if (e.key === 'Escape' && rcSession) { e.preventDefault(); rcSession.close(null); return; }
-    if (e.key === 'Tab') {
-      const els = [...$('replaceChoiceDlg').querySelectorAll('button:not(:disabled)')].filter(el => el.getClientRects().length);
-      if (!els.length) return;
-      const first = els[0], last = els[els.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
+    if (e.key === 'Tab') trapTab(e, $('replaceChoiceDlg'));
   });
 
   async function replaceWithAnnotations(files) {
@@ -132,7 +255,9 @@
       const keptPartsZh = [], keptPartsEn = [];
       if (r.groups) { keptPartsZh.push(`${r.groups} 个分组`); keptPartsEn.push(`${r.groups} group${r.groups > 1 ? 's' : ''}`); }
       if (r.conditions) { keptPartsZh.push(`${r.conditions} 行条件`); keptPartsEn.push(`${r.conditions} condition row${r.conditions > 1 ? 's' : ''}`); }
+      if (r.labels) { keptPartsZh.push(`${r.labels} 条侧边文字`); keptPartsEn.push(`${r.labels} side label${r.labels > 1 ? 's' : ''}`); }
       if (r.markerApplied) { keptPartsZh.push('同类型 Marker 型号'); keptPartsEn.push('matching marker ladder'); }
+      if (r.ignoredGroups) { keptPartsZh.push(`${r.ignoredGroups} 个超出泳道的分组未套用`); keptPartsEn.push(`${r.ignoredGroups} group${r.ignoredGroups > 1 ? 's' : ''} outside the lanes not applied`); }
       const extraZh = keptPartsZh.length ? '、' + keptPartsZh.join('、') : '';
       const extraEn = keptPartsEn.length ? ', ' + keptPartsEn.join(', ') : '';
       const SKIP_ZH = { arrows: '目标条带箭头', boxes: '区域放大框', brackets: '侧边括号', notes: '胶内文本框' };
@@ -150,6 +275,7 @@
         ), 4800);
       }
     }
+    if (r.missingMarkerNames && r.missingMarkerNames.length) toast(L(`已删除的自定义 Marker 未套用：${r.missingMarkerNames.join('、')}`, `Deleted custom marker(s) not applied: ${r.missingMarkerNames.join(', ')}`), 5200);
     (App.loadWarnings || []).forEach(w => toast(w, 5200));
   }
 
@@ -260,10 +386,10 @@
     const best = Math.max(...ex.map(e => e.score));
     box.innerHTML = ex.map((e, k) => {
       const sc = (e.score * 100).toFixed(0), c = (e.clipFrac * 100).toFixed(2);
-      return `<div class="expo-item${k === App.expIdx ? ' on' : ''}" data-k="${k}" title="${esc(e.name)}\n${L(`评分 ${sc} · 信噪比 ${e.snr.toFixed(0)} · 过曝 ${c}%`, `score ${sc} · SNR ${e.snr.toFixed(0)} · saturated ${c}%`)}">
+      return `<button type="button" class="expo-item${k === App.expIdx ? ' on' : ''}" data-k="${k}" aria-pressed="${k === App.expIdx}" title="${esc(e.name)}\n${L(`评分 ${sc} · 信噪比 ${e.snr.toFixed(0)} · 过曝 ${c}%`, `score ${sc} · SNR ${e.snr.toFixed(0)} · saturated ${c}%`)}">
       <img src="${e.thumb}" alt="">
       ${e.score === best ? `<span class="best">${L('推荐', 'Best')}</span> · ` : ''}${L(`${sc} 分`, `score ${sc}`)}<br>
-      <span class="${e.clipFrac > 0.0005 ? 'clip' : ''}">${L('过曝', 'sat.')} ${c}%</span></div>`;
+      <span class="${e.clipFrac > 0.0005 ? 'clip' : ''}">${L('过曝', 'sat.')} ${c}%</span></button>`;
     }).join('');
     box.querySelectorAll('.expo-item').forEach(el => el.onclick = async () => {
       const r = await App.switchExposure(+el.dataset.k);
@@ -274,13 +400,49 @@
   }
 
   /* ---------- top bar ---------- */
-  $('btnUndo').onclick = () => App.undo();
-  $('btnRedo').onclick = () => App.redo();
-  $('btnHelp').onclick = () => $('helpDlg').classList.remove('hidden');
-  $('btnHelpClose').onclick = () => $('helpDlg').classList.add('hidden');
+  const flushEditors = () => { if (G.FigEdit) G.FigEdit.flush(); };
+  function undoNow() { flushEditors(); App.undo(); }
+  function redoNow() { flushEditors(); App.redo(); }
+  let helpOpener = null;
+  const visibleEl = el => !!el && el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  function restoresFocus(preferred, ids = []) {
+    const cands = [preferred, ...ids.map(id => $(id)), isPhone() ? $('btnMore') : null];
+    const t = cands.find(visibleEl) || null;
+    if (t) t.focus({ preventScroll: true });
+    return t;
+  }
+  function openHelp(trigger) {
+    const active = document.activeElement;
+    helpOpener = trigger || (active && active !== document.body ? active : $('btnHelp'));
+    const dlg = $('helpDlg'), body = dlg.querySelector('.dlg-body');
+    if (body) { body.setAttribute('role', 'dialog'); body.setAttribute('aria-modal', 'true'); body.setAttribute('aria-label', L('使用说明', 'Help')); }
+    dlg.classList.remove('hidden');
+    const first = dlg.querySelector('button'); if (first) first.focus({ preventScroll: true });
+  }
+  function closeHelp() {
+    const dlg = $('helpDlg');
+    if (dlg.classList.contains('hidden')) return;
+    dlg.classList.add('hidden');
+    restoresFocus(helpOpener, ['btnHelp', 'btnMore']);
+    helpOpener = null;
+  }
+  $('btnUndo').onclick = undoNow;
+  $('btnRedo').onclick = redoNow;
+  $('btnHelp').onclick = () => openHelp($('btnHelp'));
+  $('btnHelpClose').onclick = closeHelp;
+  $('helpDlg').addEventListener('click', e => { if (e.target === $('helpDlg') && backdropClick(e)) closeHelp(); });
+  $('helpDlg').addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeHelp(); return; }
+    if (e.key === 'Tab') trapTab(e, $('helpDlg'));
+  });
   // an open popover is built in the old language: finish it first
   $('btnLang').onclick = () => { if (G.FigEdit) G.FigEdit.closePop(); G.I18N.set(G.I18N.lang === 'en' ? 'zh' : 'en'); };
   G.I18N.onChange(() => {
+    // toasts and open popovers are built in the previous language; never leave stale-language text around
+    $('toasts').innerHTML = '';
+    layoutOverlays();
     renderFavs(); renderExposures(); ladderStatus(); renderPresetCard();
     if (!$('presetDlg').classList.contains('hidden')) renderPresetLadders();
     if (pfSession && !$('preflightDlg').classList.contains('hidden')) renderPreflightSession();
@@ -289,18 +451,70 @@
     if (S()) App.emit('change');
     else offerDraft();
   });
+  const menuPairs = [];
+  function syncMenus() {
+    menuPairs.forEach(([btn, m]) => { $(btn).setAttribute('aria-expanded', $(m).classList.contains('hidden') ? 'false' : 'true'); });
+  }
+  function closeAllMenus(except) {
+    document.querySelectorAll('.menu').forEach(x => { if (x.id !== except) x.classList.add('hidden'); });
+    syncMenus();
+  }
   function menu(btn, m) {
-    $(btn).onclick = e => { e.stopPropagation(); document.querySelectorAll('.menu').forEach(x => { if (x.id !== m) x.classList.add('hidden'); }); $(m).classList.toggle('hidden'); };
+    menuPairs.push([btn, m]);
+    $(btn).setAttribute('aria-haspopup', 'menu'); $(btn).setAttribute('aria-expanded', 'false');
+    $(m).setAttribute('role', 'menu');
+    $(btn).onclick = e => {
+      e.stopPropagation();
+      const willOpen = $(m).classList.contains('hidden');
+      closeAllMenus(willOpen ? m : null);
+      $(m).classList.toggle('hidden', !willOpen);
+      syncMenus();
+    };
   }
   menu('btnTplMenu', 'tplMenu'); menu('btnExportMenu', 'exportMenu');
-  document.addEventListener('click', () => document.querySelectorAll('.menu').forEach(x => x.classList.add('hidden')));
+  document.addEventListener('click', () => closeAllMenus());
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    const open = [...document.querySelectorAll('.menu')].filter(x => !x.classList.contains('hidden'));
+    if (!open.length) return;
+    e.preventDefault(); e.stopPropagation();
+    const pair = menuPairs.find(([, m]) => open.includes($(m)));
+    closeAllMenus();
+    if (pair) $(pair[0]).focus({ preventScroll: true });
+  }, true);
+  // File labels look like buttons; Enter / Space must open the picker just like a click.
+  document.addEventListener('keydown', e => {
+    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = e.target;
+    if (!t || !t.matches || !t.matches('label[role="button"], label[role="menuitem"]')) return;
+    e.preventDefault();
+    t.click();
+  });
   let listPick = false;
   document.addEventListener('mousedown', e => { if (!(e.target.closest && e.target.closest('[data-pick]'))) listPick = false; }, true);
   window.addEventListener('keydown', e => {
-    const tag = (e.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? App.redo() : App.undo(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); App.redo(); }
+    // a modal dialog or phone sheet owns the keyboard: never undo/edit the figure behind it.
+    // The marker library, presets and marker chooser promise Ctrl/⌘+Z undo in their toasts, so undo
+    // shortcuts still reach the figure there; every other shortcut and shortcut in other modals stays blocked.
+    if (modalOpen() && e.key !== 'Escape') {
+      const undoKey = (e.ctrlKey || e.metaKey) && /^(z|y)$/i.test(e.key || '');
+      const okDialog = undoKey && e.target && e.target.closest && e.target.closest('#markerLibDlg, #presetDlg, #markerModelDlg');
+      if (!okDialog) return;
+    }
+    const t = e.target, tag = (t.tagName || '').toLowerCase(), type = ((t.getAttribute && t.getAttribute('type')) || '').toLowerCase();
+    const key = (e.key || '').toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y')) {
+      // Text fields keep their own undo; checkboxes, selects, sliders and empty search boxes use app undo.
+      const typing = t.isContentEditable || tag === 'textarea'
+        || (tag === 'input' && !/^(checkbox|radio|range|button|submit|file|search)$/.test(type))
+        || (tag === 'input' && type === 'search' && t.value !== '');
+      if (typing) return;
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) redoNow(); else undoNow();
+      return;
+    }
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable) return;
     // a lane picked by its number in the side list: Delete / ⌫ removes it, as on the image. Only that
     // explicit pick arms it — typing a lane name also selects the lane, and a stray ⌫ after finishing
     // the name must never delete it
@@ -312,7 +526,7 @@
     }
     if (e.key === 'Escape') {
       if (pfSession && !$('preflightDlg').classList.contains('hidden')) { e.preventDefault(); pfSession.close(false); return; }
-      $('helpDlg').classList.add('hidden');
+      if (!$('helpDlg').classList.contains('hidden')) { e.preventDefault(); closeHelp(); return; }
     }
   });
   const baseName = () => (S() ? S().file.name.replace(/\.[^.]+$/, '') : 'gel');
@@ -335,10 +549,16 @@
     if (!pfSession || !S()) return;
     const items = App.preflight(pfSession.targetKind);
     const lab = { block: L('需处理', 'Fix'), warn: L('注意', 'Warning'), info: L('提示', 'Note') };
-    const seriousLeft = items.filter(i => i.level === 'block' || i.level === 'warn').length;
-    $('pfLead').textContent = seriousLeft
-      ? L(`发现 ${seriousLeft} 项可能影响成图清晰度或期刊规范的问题，可一键处理后继续：`, `Found ${seriousLeft} item${seriousLeft > 1 ? 's' : ''} that may affect figure sharpness or journal compliance:`)
-      : L('主要问题已修正完毕，可直接继续导出。', 'All flagged issues have been resolved — ready to export.');
+    const seriousItems = items.filter(i => i.level === 'block' || i.level === 'warn');
+    const seriousLeft = seriousItems.length;
+    // SVG / PPTX are fully usable when the only flag is the low raster DPI of the embedded gel:
+    // offer the optional 300 dpi print-width shortcut without framing it as "problems" / "Export anyway".
+    const advisoryOnly = seriousLeft > 0 && seriousItems.every(i => i.code === 'lowDpi' && !i.altPptx);
+    $('pfLead').textContent = advisoryOnly
+      ? L('可以直接导出；如需按期刊 300 dpi 印刷，可选做下面的调整：', 'Ready to export directly; if you need 300 dpi journal print, apply the optional adjustment below:')
+      : seriousLeft
+        ? L(`发现 ${seriousLeft} 项可能影响成图清晰度或期刊规范的问题，可一键处理后继续：`, `Found ${seriousLeft} item${seriousLeft > 1 ? 's' : ''} that may affect figure sharpness or journal compliance:`)
+        : L('主要问题已修正完毕，可直接继续导出。', 'All flagged issues have been resolved — ready to export.');
     const fixedHtml = pfSession.fixed.map(fn => `<div class="pf-item is-fixed"><span class="lv fixed">${L('已修正', 'Fixed')}</span><div class="pf-content"><span class="tx">${esc(fn())}</span></div></div>`).join('');
     const itemsHtml = items.map((it, k) => {
       const actions = [];
@@ -348,7 +568,7 @@
     }).join('');
     const box = $('pfList');
     box.innerHTML = fixedHtml + itemsHtml;
-    const goZh = seriousLeft ? '仍然导出' : '继续导出', goEn = seriousLeft ? 'Export anyway' : 'Export now';
+    const goZh = seriousLeft && !advisoryOnly ? '仍然导出' : '继续导出', goEn = seriousLeft && !advisoryOnly ? 'Export anyway' : 'Export now';
     $('pfGo').setAttribute('data-zh', goZh);
     $('pfGo').setAttribute('data-en', goEn);
     $('pfGo').textContent = L(goZh, goEn);
@@ -358,9 +578,13 @@
       const fallbackText = it.text;
       const doneFn = typeof it.fix.doneLabel === 'function' ? it.fix.doneLabel : () => fallbackText;
       it.fix.run();
-      pfSession.fixed.push(doneFn);
+      // only claim "Fixed" when the same issue really disappeared from the fresh check
+      const still = App.preflight(pfSession.targetKind).some(x => x.code === it.code && (x.level === 'block' || x.level === 'warn'));
+      if (!still) pfSession.fixed.push(doneFn);
       App.commit();
       renderPreflightSession();
+      const again = $('pfList').querySelector('[data-fix],[data-pf-pptx]');
+      (again || $('pfGo'))?.focus({ preventScroll: true });
     });
     box.querySelectorAll('[data-pf-pptx]').forEach(b => b.onclick = () => {
       if (!pfSession) return;
@@ -376,14 +600,20 @@
       const items = App.preflight(kind), serious = items.filter(i => i.level === 'block' || i.level === 'warn');
       if (!serious.length) return resolve(true);
       if (pfSession) pfSession.close(false);
+      const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
       const close = ok => {
         if (!pfSession) return;
+        const o = pfSession.opener;
         pfSession = null;
         $('preflightDlg').classList.add('hidden');
         if ($('pfOff').checked) { App.setPref('preflight', false); $('preflightOn').checked = false; }
+        const target = o && o.isConnected && o.getClientRects().length
+          ? o
+          : [$('btnExportMenu'), $('btnPNG')].find(b => b && b.isConnected && b.getClientRects().length);
+        target?.focus({ preventScroll: true });
         resolve(ok);
       };
-      pfSession = { targetKind: kind, fixed: [], close };
+      pfSession = { targetKind: kind, fixed: [], close, opener };
       $('pfOff').checked = false;
       renderPreflightSession();
       $('preflightDlg').classList.remove('hidden');
@@ -394,9 +624,11 @@
       firstAction?.focus({ preventScroll: true });
     });
   }
-  $('preflightDlg').addEventListener('click', e => { if (e.target === $('preflightDlg') && pfSession) pfSession.close(false); });
+  $('preflightDlg').addEventListener('click', e => { if (e.target === $('preflightDlg') && pfSession && backdropClick(e)) pfSession.close(false); });
   $('preflightDlg').addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !e.isComposing && pfSession) { e.preventDefault(); e.stopPropagation(); pfSession.close(false); }
+    if (e.isComposing) return;
+    if (e.key === 'Escape' && pfSession) { e.preventDefault(); e.stopPropagation(); pfSession.close(false); return; }
+    if (e.key === 'Tab') trapTab(e, $('preflightDlg'));
   });
   async function exportRaster(kind) {
     if (needImage()) return;
@@ -424,7 +656,7 @@
   $('btnSVG').onclick = async () => { if (needImage() || !(await preflight('svg'))) return; G.Export.exportSVG(App.buildFigure(false).svg, baseName() + '_figure.svg'); toast(L('已导出 SVG', 'Exported SVG'));G.dispatchEvent(new Event('gelfigure-figure-exported')); };
   $('btnUncropped').onclick = () => { if (needImage()) return; App.renderFull(); G.Export.exportUncropped(S(), App.fullCanvas, baseName() + '_uncropped_same-processing.png'); toast(L('已导出未裁切图（与成图同处理）', 'Exported the uncropped image (same processing as the figure)')); };
   $('btnOriginal').onclick = () => { if (needImage()) return; G.Export.exportOriginal(S(), App.srcBuffer); toast(L('已导出原始文件', 'Exported the original file') + ' (SHA-256 ' + S().file.sha256.slice(0, 12) + '…)'); };
-  $('btnLog').onclick = () => { if (needImage()) return; G.Export.download(new Blob([JSON.stringify(G.Export.processingLog(S()), null, 2)], { type: 'application/json' }), baseName() + '_processing_log.json'); };
+  $('btnLog').onclick = () => { if (needImage()) return; G.Export.download(new Blob([JSON.stringify(G.Export.processingLog(S()), null, 2)], { type: 'application/json' }), baseName() + '_processing_log.json'); toast(L('已导出处理记录（JSON）：含原图、旋转、裁切与全部标注操作', 'Exported the processing log (JSON): source, rotation, crop and every annotation action')); };
 
   /* ---------- project / style files ---------- */
   $('btnSaveProj').onclick = async () => {
@@ -438,12 +670,36 @@
     const f = e.target.files[0]; e.target.value = '';
     if (!f || needImage()) return;
     try {
-      const t = JSON.parse(await f.text()), chk = App.checkTemplate(t), a = chk.templateLanes, b = chk.figureLanes;
-      if (a && a !== b && !confirm(L(
-        `样式有 ${a} 条泳道，当前出图范围是 ${b} 条。\n套用后会从当前第一条泳道起按顺序对应，并把出图范围调整为 ${a} 条。继续吗？`,
-        `The style has ${a} lanes; the figure currently shows ${b}.\nNames will be applied in order from the first lane and the figure range set to ${a} lanes. Continue?`))) return;
+      let t;
+      try { t = JSON.parse(await f.text()); }
+      catch (_) { throw new Error(L('样式文件内容损坏或不是有效的样式文件', 'The style file is damaged or not a valid style file')); }
+      const chk = App.checkTemplate(t), a = chk.templateLanes, b = chk.figureLanes;
+      const notes = [];
+      if (chk.gelTypeMismatch) {
+        notes.push(L(
+          `这份样式保存自${chk.wantGelType === 'protein' ? '蛋白胶' : 'DNA 胶'}，当前是${chk.currentGelType === 'protein' ? '蛋白胶' : 'DNA 胶'}：套用后会切换胶类型，现有 Marker 型号、单位与条带位置也会按新类型重新匹配。`,
+          `This style was saved on a ${chk.wantGelType === 'protein' ? 'protein' : 'DNA'} gel but the current gel is ${chk.currentGelType === 'protein' ? 'protein' : 'DNA'}: applying switches the gel type and re-matches existing marker models, units and bands.`));
+      }
+      if (chk.unplacedLanes > 0) {
+        notes.push(L(
+          `样式有 ${a} 条泳道，当前出图范围只有 ${chk.placedLanes} 条可用：只能套用前 ${chk.placedLanes} 条，其余 ${chk.unplacedLanes} 条不会折叠到最后一孔，出图范围保持不变。`,
+          `The style has ${a} lanes but the current figure range only has ${chk.placedLanes} available: the first ${chk.placedLanes} will be applied; the remaining ${chk.unplacedLanes} are ignored instead of being folded onto the last lane, and the figure range stays unchanged.`));
+      } else if (a && a !== b) {
+        notes.push(L(
+          `样式有 ${a} 条泳道，当前出图范围是 ${b} 条。套用后会从当前第一条泳道起按顺序对应，并把出图范围调整为 ${a} 条。`,
+          `The style has ${a} lanes; the figure currently shows ${b}. Names are applied in order from the first lane and the figure range is set to ${a} lanes.`));
+      }
+      if (notes.length) {
+        notes.push(L('另注：样式不包含区域放大框。', 'Note: styles do not include region boxes.'));
+        if (!confirm(notes.join('\n\n') + '\n\n' + L('继续套用吗？', 'Apply the style?'))) return;
+      }
       const r = App.applyTemplate(t);
-      toast(L('样式已套用', 'Style applied') + (r.importedLadders.length ? L(`，并导入自定义 Ladder：${list(r.importedLadders)}`, `; imported custom ladders: ${list(r.importedLadders)}`) : ''));
+      const extras = [];
+      if (r.importedLadders.length) extras.push(L(`导入自定义 Ladder：${list(r.importedLadders)}`, `imported custom ladders: ${list(r.importedLadders)}`));
+      if (r.gelTypeChanged) extras.push(L('胶类型已切换', 'gel type switched'));
+      if (r.unplacedLanes) extras.push(L(`${r.unplacedLanes} 条超出可用泳道未套用`, `${r.unplacedLanes} lane${r.unplacedLanes > 1 ? 's' : ''} beyond the available wells not applied`));
+      if (r.ignoredGroups) extras.push(L(`${r.ignoredGroups} 个分组超出可用泳道未套用`, `${r.ignoredGroups} group${r.ignoredGroups > 1 ? 's' : ''} beyond the available lanes not applied`));
+      toast(L('样式已套用', 'Style applied') + (extras.length ? L('，', '; ') + extras.join(L('；', '; ')) : ''), 4600);
     } catch (err) { alert(L('样式载入失败：', 'Could not apply the style: ') + err.message); }
   });
   $('btnResetAll').onclick = () => {
@@ -486,12 +742,25 @@
   function applyOrient(next, what) {
     if (!S()) return;
     const r = App.setOrient(next);
-    if (!r.ok) return;
+    if (!r.ok || r.same) return;
     if (r.redetected) {
+      const un = r.unplaced || {};
+      const lostZh = [], lostEn = [];
+      if (un.arrows) { lostZh.push(`${un.arrows} 个箭头`); lostEn.push(`${un.arrows} arrow${un.arrows > 1 ? 's' : ''}`); }
+      if (un.brackets) { lostZh.push(`${un.brackets} 个括号`); lostEn.push(`${un.brackets} bracket${un.brackets > 1 ? 's' : ''}`); }
+      if (un.boxes) { lostZh.push(`${un.boxes} 个区域框`); lostEn.push(`${un.boxes} region box${un.boxes > 1 ? 'es' : ''}`); }
+      const lostZhTxt = lostZh.length ? `；${lostZh.join('、')}已移除（Ctrl+Z 可撤销）` : '';
+      const lostEnTxt = lostEn.length ? `; removed ${lostEn.join(', ')} (Ctrl+Z undoes)` : '';
       const msg = r.lanesAfter === r.lanesBefore
-        ? L(`${what}：已重新识别泳道并保留泳道名`, `${what}: lanes re-detected, names kept`)
-        : L(`${what}：旋转后识别到 ${r.lanesAfter} 条泳道（原来 ${r.lanesBefore} 条），泳道名已按顺序保留前 ${Math.min(r.lanesAfter, r.lanesBefore)} 个，请核对`, `${what}: ${r.lanesAfter} lanes detected (was ${r.lanesBefore}); the first ${Math.min(r.lanesAfter, r.lanesBefore)} names were kept in order — please check`);
-      toast(msg, 5200);
+        ? L(`${what}：已重新识别泳道并保留泳道名${lostZhTxt}`, `${what}: lanes re-detected, names kept${lostEnTxt}`)
+        : L(`${what}：识别到 ${r.lanesAfter} 条泳道（原 ${r.lanesBefore} 条），已按顺序保留前 ${Math.min(r.lanesAfter, r.lanesBefore)} 个泳道名${lostZhTxt}`, `${what}: ${r.lanesAfter} lanes detected (was ${r.lanesBefore}); kept first ${Math.min(r.lanesAfter, r.lanesBefore)} names${lostEnTxt}`);
+      toast(msg, 4600);
+    } else {
+      const st = S();
+      const hasAnnos = [st.groups, st.conditions, st.arrows, st.boxes, st.brackets, st.labels, st.notes].some(a => a && a.length);
+      toast(hasAnnos
+        ? L(`${what}：已有标注已随图调整`, `${what}: annotations adjusted with the image`)
+        : L(`${what}`, `${what}`), 2600);
     }
     requestAnimationFrame(() => G.Editor.resize());
   }
@@ -544,15 +813,37 @@
     const r = App.redetectCrop();
     toast(r.lanes ? L(`框内识别出 ${r.lanes} 条泳道、${r.markers} 个 Marker；请核对`, `Detected ${r.lanes} lanes and ${r.markers} markers inside the crop; please check`) : L('框内没识别到泳道，请调整红框或填写条数', 'No lanes detected; adjust the crop or enter the count'));
   });
+  let gridFieldDirty = false;
   function setGridCount(n) {
     if (!S()) return;
-    if (!Number.isFinite(n) || n < 1) { const r = App.laneRange(); $('cropLaneN').value = r ? r[1] - r[0] + 1 : 1; return; }
+    gridFieldDirty = false;
+    const st = S(), field = $('cropLaneN'), curR = App.laneRange(), cur = curR ? curR[1] - curR[0] + 1 : 1;
+    if (!Number.isFinite(n) || n < 1) { field.value = cur; return; }
+    let want = Math.round(n), clamped = false;
+    if (want > 60) { want = 60; clamped = true; }
+    if (want < 1) { want = 1; clamped = true; }
+    // Entering the same number still confirms/prunes lanes detected outside the crop; skip only when
+    // there is nothing outside and no limit message to show.
+    if (want === cur && st.lanes.length === cur) {
+      field.value = cur;
+      if (clamped) toast(L('每条胶最多按 60 条泳道排布，当前已是上限', 'The figure supports up to 60 lanes per gel; already at the limit'), 3800);
+      return;
+    }
+    if (clamped) toast(L(`每条胶最多按 60 条泳道排布，已按 60 条处理（Ctrl+Z 可撤销）`, `The figure supports up to 60 lanes per gel; using 60 (Ctrl+Z undoes)`), 4200);
     G.FigEdit && G.FigEdit.flush();
-    const res = App.setCropLaneCount(n); App.commit();
+    const res = App.setCropLaneCount(want); App.commit();
+    const afterR = App.laneRange();
+    field.value = afterR ? afterR[1] - afterR[0] + 1 : want;
     if (res.removedMarkers) toast(L('已移除框外或不再保留的 Marker，Ctrl/⌘+Z 可撤销', 'Markers outside the corrected lane set were removed; Ctrl/⌘+Z undoes it'));
   }
+  $('cropLaneN').addEventListener('input', () => { gridFieldDirty = true; });
   $('cropLaneN').addEventListener('change', e => setGridCount(+e.target.value));
-  $('cropLaneN').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const n=+e.target.value;e.target.blur();setGridCount(n); } });
+  $('cropLaneN').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    setGridCount(+e.target.value);
+    e.target.value = $('cropLaneN').value;
+  });
   $('laneCountMinus').onclick = () => setGridCount(Math.max(1, +$('cropLaneN').value - 1));
   $('laneCountPlus').onclick = () => setGridCount(Math.min(60, +$('cropLaneN').value + 1));
   function gridLabels() {
@@ -607,7 +898,7 @@
     const raw = $('laneBulk').value.replace(/\r/g, '');
     let lanes = figLanes();
     if (!lanes.length) return;
-    const singleLine = raw.replace(/\n$/, '');
+    const singleLine = raw.replace(/\n+$/, '');
     const firstEsc = String(S().lanes[lanes[0]].name || '').replace(/\n/g, ' ↵ ');
     let isFullList = false, names;
     if (!raw.trim()) {
@@ -620,18 +911,21 @@
       names = singleLine.split(/[,，;；]/).map(s => s.replace(/\s*↵\s*/g, '\n').trim());
     } else if (raw.includes('\n')) {
       isFullList = true;
-      names = raw.split('\n').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
-      if (names.length > lanes.length && names[names.length - 1] === '') names.pop();
+      names = singleLine.split('\n').map(s => s.replace(/\s*↵\s*/g, '\n').trim());
     } else {
       names = [singleLine.replace(/\s*↵\s*/g, '\n').trim()];
     }
-    // more names than lanes in the figure: widen the range to the right
+    // more names than lanes in the figure: widen the range to the right, as far as the gel allows
+    let truncated = 0;
     if (names.length > lanes.length) {
       const r = range(), extra = names.length - lanes.length;
-      if (r && r[1] + extra < S().lanes.length) {
-        App.setLaneRange(r[0], r[1] + extra); lanes = figLanes();
-        toast(L(`名称有 ${names.length} 个，出图范围已向右扩展 ${extra} 孔`, `${names.length} names given: the figure range was extended by ${extra} well${extra > 1 ? 's' : ''} to the right`));
+      const room = r ? Math.max(0, S().lanes.length - (r[1] + 1)) : 0;
+      const add = Math.min(extra, room);
+      if (r && add > 0) {
+        App.setLaneRange(r[0], r[1] + add); lanes = figLanes();
+        toast(L(`名称有 ${names.length} 个，出图范围已向右扩展 ${add} 孔`, `${names.length} names given: the figure range was extended by ${add} well${add > 1 ? 's' : ''} to the right`));
       }
+      if (names.length > lanes.length) truncated = names.length - lanes.length;
     }
     const markerSet = new Set((S().markers || []).map(m => m.lane));
     const toRemember = [];
@@ -650,7 +944,9 @@
     if (toRemember.length) App.rememberLaneNames(toRemember);
     if (changed) App.commit();
     prefillBulkNames();
-    toast(L(`已更新泳道名（当前共 ${namedCount} 个命名泳道）`, `Updated lane names (${namedCount} named)`));
+    const extraDropped = truncated ? L(`；超出可用泳道的 ${truncated} 个名称未写入`, `; ${truncated} extra name${truncated > 1 ? 's' : ''} beyond the available lanes were ignored`) : '';
+    const extraDroppedEn = truncated ? `; ${truncated} extra name${truncated > 1 ? 's' : ''} beyond the available lanes were ignored` : '';
+    toast(L(`已更新泳道名（当前共 ${namedCount} 个命名泳道${extraDropped}）`, `Updated lane names (${namedCount} named${extraDroppedEn})`), truncated ? 4600 : 3000);
   }
   function syncBulkBoxLayout() {
     if (S()) requestAnimationFrame(() => { if (S()) updatePreview(); });
@@ -669,8 +965,9 @@
     if (opening) { prefillBulkNames(); $('laneBulk').focus(); }
     syncBulkBoxLayout();
   };
-  $('btnBulkClose').onclick = () => { $('figureNames').classList.add('hidden'); syncBulkBoxLayout(); };
-  $('btnBulkApply').onclick = () => { if (S()) { applyBulk(); $('figureNames').classList.add('hidden'); syncBulkBoxLayout(); } };
+  const closeBulkAndFocus = () => { $('figureNames').classList.add('hidden'); syncBulkBoxLayout(); if (S()) $('btnBulkNames')?.focus({ preventScroll: true }); };
+  $('btnBulkClose').onclick = closeBulkAndFocus;
+  $('btnBulkApply').onclick = () => { if (S()) { applyBulk(); closeBulkAndFocus(); } };
   $('btnBulkCopy').onclick = async () => {
     if (!S()) return;
     const text = $('laneBulk').value || figLanes().map(li => S().lanes[li].name || '').join('\n');
@@ -717,7 +1014,7 @@
       ];
       if (it.groupCount) tags.push(L(`${it.groupCount} 个分组`, `${it.groupCount} group${it.groupCount > 1 ? 's' : ''}`));
       if (it.condCount) tags.push(L(`${it.condCount} 行条件`, `${it.condCount} cond.`));
-      if (it.markerName) tags.push(it.markerName.replace(/\s*\([^)]*\)$/, ''));
+      if (it.markerName) tags.push(it.markerName.replace(/\s*\([^)]*\)$/, '') + (it.markerDeleted ? L('（已删除，不套用）', ' (deleted, not applied)') : ''));
       return `<button type="button" class="reuse-item" data-reuse-proj="${esc(it.projectId)}">
         <span class="reuse-item-top"><span class="reuse-item-name">${esc(it.projectName)}</span><span class="reuse-item-meta">${esc(fmtTime(it.savedAt))}</span></span>
         <span class="reuse-item-preview">${esc(preview)}</span>
@@ -730,10 +1027,25 @@
         const r = await App.applyHistoryAnnotations(btn.dataset.reuseProj);
         if (!r || r.stale || !r.ok) return;
         $('reuseRecentMenu').open = false;
+        const extraZh = [], extraEn = [];
+        if (r.groups) { extraZh.push(`${r.groups} 个分组`); extraEn.push(`${r.groups} group${r.groups > 1 ? 's' : ''}`); }
+        if (r.conditions) { extraZh.push(`${r.conditions} 行条件`); extraEn.push(`${r.conditions} condition row${r.conditions > 1 ? 's' : ''}`); }
+        if (r.labels) { extraZh.push(`${r.labels} 条侧边文字`); extraEn.push(`${r.labels} side label${r.labels > 1 ? 's' : ''}`); }
+        const keptZh = extraZh.length ? `、${extraZh.join('、')}` : '';
+        const keptEn = extraEn.length ? `, ${extraEn.join(', ')}` : '';
+        const notesZh = [], notesEn = [];
+        const skMapZh = { arrows: '目标条带箭头', boxes: '区域放大框', brackets: '侧边括号', notes: '胶内文本框' };
+        const skMapEn = { arrows: 'band arrows', boxes: 'region boxes', brackets: 'side brackets', notes: 'in-gel notes' };
+        const sk = r.skippedPixelAnnos || [];
+        if (sk.length) { notesZh.push(`原项目的${sk.map(k => skMapZh[k] || k).join('、')}依原图位置放置，未自动套用`); notesEn.push(`${sk.map(k => skMapEn[k] || k).join(', ')} stay tied to the old image and were not copied`); }
+        if (r.ignoredGroups) { notesZh.push(`${r.ignoredGroups} 个分组超出当前泳道，未套用`); notesEn.push(`${r.ignoredGroups} group${r.ignoredGroups > 1 ? 's' : ''} beyond the current lanes were not applied`); }
+        if (r.missingMarkerNames && r.missingMarkerNames.length) { notesZh.push(`已删除的型号未套用：${r.missingMarkerNames.join('、')}`); notesEn.push(`deleted marker not applied: ${r.missingMarkerNames.join(', ')}`); }
+        const noteZh = notesZh.length ? `。${notesZh.join('；')}` : '';
+        const noteEn = notesEn.length ? `. ${notesEn.join('; ')}` : '';
         toast(L(
-          `已沿用「${r.projectName}」的泳道名与标注（当前裁切与泳道线未改动，Ctrl+Z 可撤销）`,
-          `Applied annotations from “${r.projectName}” (crop and lane lines unchanged; Ctrl+Z undoes)`
-        ), 4200);
+          `已沿用「${r.projectName}」的 ${r.appliedNames} 个泳道名${keptZh}（当前裁切与泳道线未改动，Ctrl+Z 可撤销）${noteZh}`,
+          `Applied ${r.appliedNames} lane name${r.appliedNames === 1 ? '' : 's'}${keptEn} from “${r.projectName}” (crop and lane lines unchanged; Ctrl+Z undoes)${noteEn}`
+        ), 5600);
       } catch (err) {
         toast(L('套用失败：', 'Could not apply: ') + err.message, 4200);
       }
@@ -745,15 +1057,26 @@
   });
 
   const FIGURE_MENUS = ['figureTextMenu', 'laneAngleMenu', 'reuseRecentMenu'];
+  function closeOtherFigureMenus(openId){ FIGURE_MENUS.forEach(o=>{ if(o!==openId && $(o) && $(o).open) $(o).open=false; }); }
   function placeFigureMenus(){
     const v=window.visualViewport,x=(v?.offsetLeft||0)+8,y=(v?.offsetTop||0)+8;
     // visualViewport can report the previous width for a frame during phone resizing.
     const w=Math.max(16,Math.min(v?.width||innerWidth,innerWidth-x+8)),h=Math.max(16,Math.min(v?.height||innerHeight,innerHeight-y+8));
+    // keep menus below the top bar and above the phone bottom navigation; never over the export button
+    const topR=document.querySelector('.topbar')?.getBoundingClientRect();
+    const minY=Math.max(y,(topR&&topR.bottom>0?topR.bottom:0)+6);
+    const nav=$('mNav'), navShown=nav&&getComputedStyle(nav).display!=='none';
+    const nr=navShown?nav.getBoundingClientRect():null;
+    const maxY=Math.min(y+h-8,nr&&nr.top>0?nr.top-4:y+h-8);
     FIGURE_MENUS.forEach(id=>{
-      if(!$(id).open)return;const field=$(id).querySelector('.figure-text-fields'),a=$(id).querySelector('summary').getBoundingClientRect();
-      field.style.maxHeight=Math.max(40,h-16)+'px';const r=field.getBoundingClientRect();
+      const menuEl=$(id); if(!menuEl||!menuEl.open)return;
+      closeOtherFigureMenus(id);
+      const field=menuEl.querySelector('.figure-text-fields'),a=menuEl.querySelector('summary').getBoundingClientRect();
+      const room=Math.max(60,maxY-minY);
+      field.style.maxHeight=Math.min(room,Math.max(40,h-16))+'px';
+      const r=field.getBoundingClientRect();
       field.style.left=E.clamp(a.right-r.width,x,Math.max(x,x+w-r.width-16))+'px';
-      field.style.top=E.clamp(a.bottom+6,y,Math.max(y,y+h-r.height-16))+'px';
+      field.style.top=E.clamp(a.bottom+6,minY,Math.max(minY,maxY-r.height))+'px';
     });
   }
   /* A viewport change and the click that opens a menu can be delivered in either order, so the first
@@ -763,16 +1086,16 @@
   FIGURE_MENUS.forEach(id=>{
     // Watch the `open` attribute, not just `toggle`: toggle is a queued task, so a menu opened and
     // measured in the same tick (a phone rotating into the figure view, say) keeps its stale spot.
-    new MutationObserver(placeFigureMenusSoon).observe($(id),{attributes:true,attributeFilter:['open']});
-    $(id).addEventListener('toggle',placeFigureMenusSoon);
-    $(id).querySelector('summary').addEventListener('click',placeFigureMenusSoon);
+    new MutationObserver(()=>{ if($(id).open) closeOtherFigureMenus(id); placeFigureMenusSoon(); }).observe($(id),{attributes:true,attributeFilter:['open']});
+    $(id).addEventListener('toggle',()=>{ if($(id).open) closeOtherFigureMenus(id); placeFigureMenusSoon(); });
+    $(id).querySelector('summary').addEventListener('click',()=>{ setTimeout(()=>{ if($(id).open) closeOtherFigureMenus(id); placeFigureMenusSoon(); },0); });
     document.addEventListener('pointerdown', e=>{if(!$(id).contains(e.target))$(id).open=false;});
     $(id).addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){e.stopPropagation();$(id).open=false;$(id).querySelector('summary').focus();}});
   });
   window.addEventListener('resize',placeFigureMenusSoon);
   window.visualViewport?.addEventListener('resize',placeFigureMenusSoon);
   window.visualViewport?.addEventListener('scroll',placeFigureMenus);
-  $('laneBulk').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); applyBulk(); } });
+  $('laneBulk').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); e.stopPropagation(); applyBulk(); closeBulkAndFocus(); } });
 
   /* ---------- 4 markers ---------- */
   $('btnAutoMarkers').onclick = done(() => {
@@ -798,19 +1121,23 @@
   let libraryState=null,libraryMarkers=[],libraryFocus=null;
   function bindMarkerDialog(dialog,closeDialog) {
     dialog.addEventListener('keydown',e=>{
-      e.stopPropagation();if(e.isComposing)return;
+      if(e.isComposing)return;
+      // Ctrl/⌘+Z inside marker dialogs is real figure undo (toasts promise it); let the window handler see it
+      // unless the user is typing in a text field, where the field keeps its own undo.
+      if((e.ctrlKey||e.metaKey)&&/^(z|y)$/i.test(e.key||'')){
+        const t=e.target,tag=(t.tagName||'').toLowerCase(),type=((t.getAttribute&&t.getAttribute('type'))||'').toLowerCase();
+        const typing=t.isContentEditable||tag==='textarea'||(tag==='input'&&!/^(checkbox|radio|range|button|submit|file|search)$/.test(type));
+        if(!typing)return;
+      }
+      e.stopPropagation();
       if(e.key==='Escape'){e.preventDefault();closeDialog();return;}
-      if(e.key!=='Tab')return;
-      const all=[...dialog.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(el=>!el.disabled&&el.getClientRects().length&&el.tabIndex>=0);
-      if(!all.length)return;const first=all[0],last=all.at(-1);
-      if(e.shiftKey&&(document.activeElement===first||!dialog.contains(document.activeElement))){e.preventDefault();last.focus();}
-      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+      if(e.key==='Tab')trapTab(e,dialog);
     });
-    dialog.addEventListener('click',e=>{if(e.target===dialog)closeDialog();});
+    dialog.addEventListener('click',e=>{if(e.target===dialog&&backdropClick(e))closeDialog();});
   }
   function closeMarkerLibrary(restore=true){
     $('markerLibDlg').classList.add('hidden');libraryState=null;libraryMarkers=[];$('favApplyBar')?.classList.add('hidden');
-    if(restore){const target=libraryFocus?.isConnected&&libraryFocus.getClientRects().length?libraryFocus:$('btnMarkerLib');target.focus({preventScroll:true});}libraryFocus=null;
+    if(restore)restoresFocus(libraryFocus,['btnMarkerLib','btnCustomLadder','btnFavManage','btnMarkerPreset','btnMore']);libraryFocus=null;
   }
   function syncLibraryTargetSelect(keepVal = true) {
     const sel = $('customApplyTarget'); if (!sel) return;
@@ -846,7 +1173,11 @@
       toast(!saved?L('已保存到本次库；本机缓存不可用，请备份 Marker 库','Saved for this session; local cache unavailable, so back up the marker library'):
         applied?L(`已保存，并用于泳道 ${target.lane+1}；可撤销`,`Saved and applied to lane ${target.lane+1}; undo is available`):
         L('已保存到库；当前图没有改变，可在“型号”中选择使用','Saved to the library; figure unchanged. Choose it under Ladder to use it.'),4500);
-    }catch(e){toast(e.message,4500);}finally{$('btnSaveLadder').disabled=false;}
+    }catch(e){toast(e.message,4500);}finally{
+      const btn=$('btnSaveLadder');btn.disabled=false;
+      // Chrome drops focus to <body> when a focused button becomes disabled; put it back if nothing else took it.
+      if(!$('markerLibDlg').classList.contains('hidden')&&(document.activeElement===document.body||document.activeElement===btn||!document.activeElement))btn.focus({preventScroll:true});
+    }
   };
   $('customApplyTarget').onchange=()=>{const v=$('customApplyTarget').value,m=v!==''?libraryMarkers[+v]:null;$('btnSaveLadder').textContent=m?L(`保存并用于泳道 ${m.lane+1}`,`Save and use in lane ${m.lane+1}`):L('保存到库','Save to library');};
   $('btnMarkerLib').onclick=()=>openMarkerLibrary();
@@ -870,7 +1201,10 @@
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{
       if(f.size>2*1024*1024)throw new Error(L('Marker 库文件不能超过 2 MB','Marker library file must be at most 2 MB'));
-      await G.Ladders.ready;const n=G.Ladders.importLibrary(JSON.parse(await f.text())),saved=await G.Ladders.flush();renderFavs();if(S())renderMarkers();
+      let data;
+      try { data = JSON.parse(await f.text()); }
+      catch (_) { throw new Error(L('Marker 库文件内容损坏或不是有效的备份文件', 'The marker library file is damaged or not a valid backup')); }
+      await G.Ladders.ready;const n=G.Ladders.importLibrary(data),saved=await G.Ladders.flush();renderFavs();if(S())renderMarkers();
       toast(saved?L(`已导入并保存 ${n} 个新型号，原有型号保留`,`${n} new models imported and saved; existing models kept`):
         L('已导入，但本机缓存不可用，请保留备份文件','Imported, but local caching is unavailable; keep the backup file'),5000);
     }catch(e){toast(L('导入失败：','Import failed: ')+e.message,5000);}
@@ -901,7 +1235,7 @@
       if (mine.length) {
         const names = mine.slice(0, 2).map(l => l.name.replace(/\s*\([^)]*\)$/, '')).join(L('、', ', '));
         const more = mine.length > 2 ? L(` 等 ${mine.length} 个`, ` +${mine.length - 2}`) : '';
-        txt.innerHTML = `<b>★ ${L('常用优先识别', 'Starred priority')}：</b>${esc(names + more)}`;
+        txt.innerHTML = `<b>★ ${L('常用优先识别', 'Starred priority')}${L('：', ': ')}</b>${esc(names + more)}`;
       } else {
         txt.textContent = L('☆ 未星标常用型号：星标后将优先按它识别 Marker 泳道', '☆ No starred ladder yet — star yours to prioritise its lanes');
       }
@@ -911,9 +1245,10 @@
   function deleteCustomLadder(id) {
     const lad = id && G.Ladders.get(id);
     if (!lad || !lad.custom) return null;
-    const nm = lad.name;
+    const nm = lad.name, wasFav = G.Ladders.isFavorite(id);
+    const removedDef = JSON.parse(JSON.stringify({ id: lad.id, name: lad.name, sizes: lad.sizes.slice(), ref: (lad.ref || []).slice(), kind: lad.kind, custom: true, ...(lad.source ? { source: lad.source } : {}) }));
     G.Ladders.removeCustom(id);
-    const res = App.purgeDeletedLadder(id);
+    const res = App.purgeDeletedLadder(id, wasFav, removedDef);
     renderFavs();
     renderPresetCard();
     if (!$('presetDlg').classList.contains('hidden')) renderPresetLadders();
@@ -923,14 +1258,36 @@
     toast(res.replacedCount
       ? L(`已删除自定义 Marker「${nm}」；泳道 ${res.lanes.join('、')} 已自动切换为「${shortFb}」（Ctrl+Z 可撤销）`,
           `Deleted custom Marker “${nm}”; lane${res.lanes.length > 1 ? 's' : ''} ${res.lanes.join(', ')} switched to “${shortFb}” (Ctrl+Z to undo)`)
-      : L(`已删除自定义 Marker「${nm}」`, `Deleted custom Marker “${nm}”`), res.replacedCount ? 4600 : 2800);
+      : L(`已删除自定义 Marker「${nm}」（Ctrl+Z 可撤销）`, `Deleted custom Marker “${nm}” (Ctrl+Z to undo)`), 2800);
+    // The catalogue is updated synchronously for this session; confirm persistence asynchronously.
+    // When both localStorage and IndexedDB are blocked, say plainly that the deletion is only in memory.
+    Promise.resolve().then(() => G.Ladders.flush()).then(ok => {
+      if (ok) return;
+      toast(L(`浏览器存储不可用：自定义 Marker「${nm}」仅在本次打开的窗口内删除，刷新页面后可能恢复。请先备份 Marker 库。`,
+        `Browser storage is unavailable: custom Marker “${nm}” is deleted only in this window and may return after a reload. Back up your marker library first.`), 6500);
+    }, () => {
+      toast(L(`浏览器存储不可用：自定义 Marker「${nm}」仅在本次打开的窗口内删除，刷新页面后可能恢复。请先备份 Marker 库。`,
+        `Browser storage is unavailable: custom Marker “${nm}” is deleted only in this window and may return after a reload. Back up your marker library first.`), 6500);
+    });
     return Object.assign({ deleted: true, name: nm }, res);
   }
   function renderFavs() {
     const kind = App.gelKind();
     const mine = G.Ladders.favoritesOf(kind);
-    $('favNote').textContent = mine.length ? L(`已星标 ${mine.length} 个`, `${mine.length} starred`) : L('未设置', 'none');
+    $('favNote').textContent = mine.length ? L(` · 已星标 ${mine.length} 个`, ` · ${mine.length} starred`) : L(' · 未设置', ' · none');
+    const sizesEl = $('customSizes');
+    if (sizesEl) {
+      sizesEl.placeholder = kind === 'protein'
+        ? L('条带大小：如 180kDa, 100kDa, 55kDa, 35kDa（只写数字 = 当前蛋白胶 kDa）', 'Band sizes: e.g. 180kDa, 100kDa, 55kDa, 35kDa (bare numbers use kDa on this protein gel)')
+        : L('条带大小：如 5000bp, 3000bp, 1000bp, 500bp（也支持 5kb；只写数字 = 当前 DNA 胶 bp）', 'Band sizes: e.g. 5000bp, 3000bp, 1000bp, 500bp (5kb also works; bare numbers use bp on this DNA gel)');
+      sizesEl.removeAttribute('data-en-placeholder');
+    }
     renderFavSummary();
+    // the lists are rebuilt often (stars, deletion, library events): keep keyboard focus on the same control
+    const act = document.activeElement;
+    const favFocus = act && act.dataset && act.dataset.fav && $('favList').contains(act) ? act.dataset.fav : null;
+    const cdelAll = [...$('customList').querySelectorAll('[data-cdel]')];
+    const customFocus = act && act.closest && act.closest('#customList') ? cdelAll.indexOf(act) : -1;
     // a plain tick list: a half-lit star gave no way to tell which ladders were actually chosen
     let lastVendor = null;
     $('favList').innerHTML = G.Ladders.ordered(kind).map(l => {
@@ -944,11 +1301,23 @@
     $('favList').querySelectorAll('[data-fav]').forEach(b => b.onchange = () => {
       G.Ladders.toggleFavorite(b.dataset.fav); renderFavs(); if (S()) { renderMarkers(); $('favApplyBar')?.classList.remove('hidden'); }
     });
+    if (favFocus) { const f = [...$('favList').querySelectorAll('[data-fav]')].find(x => x.dataset.fav === favFocus); if (f) f.focus({ preventScroll: true }); }
     const custom = G.Ladders.all(kind).filter(l => l.custom);
     $('customList').innerHTML = custom.length
       ? custom.map(l => `<div class="item"><span style="flex:1">${esc(l.name)} <span class="h3-note">${L(`${l.sizes.length} 条`, `${l.sizes.length} bands`)}</span></span><button type="button" class="x" data-cdel="${esc(l.id)}" aria-label="${esc(L('删除自定义型号', 'Delete custom ladder'))}" title="${esc(L('直接删除此自定义型号', 'Delete this custom ladder'))}">×</button></div>`).join('')
       : `<p class="hint" style="margin:6px 2px">${L('当前类型暂无已保存的自定义型号', 'No custom ladders saved for this gel type')}</p>`;
-    $('customList').querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => deleteCustomLadder(b.dataset.cdel));
+    $('customList').querySelectorAll('[data-cdel]').forEach((b, idx) => b.onclick = () => {
+      deleteCustomLadder(b.dataset.cdel);
+      if (!$('markerLibDlg').classList.contains('hidden')) {
+        const left = $('customList').querySelectorAll('[data-cdel]');
+        (left[Math.min(idx, left.length - 1)] || $('customName') || $('btnMarkerLibClose')).focus({ preventScroll: true });
+      }
+    });
+    if (customFocus >= 0) {
+      const left = $('customList').querySelectorAll('[data-cdel]');
+      const tgt = left[Math.min(customFocus, left.length - 1)] || $('customName') || $('btnMarkerLibClose');
+      if (tgt && document.querySelector('#markerLibDlg') && !$('markerLibDlg').classList.contains('hidden')) tgt.focus({ preventScroll: true });
+    }
   }
   renderFavs();
 
@@ -1037,7 +1406,7 @@
   }
   function presetCacheNote() {
     const el = $('presetCacheStatus'); if (!el) return;
-    const prefOk = G.PrefStorage.available !== false, ladStatus = G.Ladders.cacheStatus;
+    const prefOk = G.PrefStorage.persistent !== false, ladStatus = G.Ladders.cacheStatus;
     if (!prefOk || ladStatus === 'memory') {
       el.textContent = L('提示：当前浏览器禁止本地缓存，预设仅本次会话有效；可点“Marker 库管理 → 备份”保存自定义型号。',
         'Note: browser storage is unavailable, so presets apply to this session only; back up custom ladders in Manage library.');
@@ -1122,7 +1491,13 @@
         G.Ladders.toggleFavorite(cb.dataset.pfav); renderPresetLadders(); renderFavs(); renderPresetCard();
       });
       $('presetLadderList').querySelectorAll('[data-pfork]').forEach(btn => btn.onclick = () => forkLadderToCustom(btn.dataset.pfork));
-      $('presetLadderList').querySelectorAll('[data-pdelcustom]').forEach(btn => btn.onclick = () => deleteCustomLadder(btn.dataset.pdelcustom));
+      $('presetLadderList').querySelectorAll('[data-pdelcustom]').forEach((btn, idx) => btn.onclick = () => {
+        deleteCustomLadder(btn.dataset.pdelcustom);
+        if (!$('presetDlg').classList.contains('hidden')) {
+          const left = $('presetLadderList').querySelectorAll('[data-pdelcustom]');
+          (left[Math.min(idx, left.length - 1)] || $('presetLadderSearch') || $('btnPresetAddCustom'))?.focus({ preventScroll: true });
+        }
+      });
     }
     $('presetSingleBand').placeholder = presetKind === 'protein'
       ? L('其他大小（输一个数按回车），如 43 或 135', 'Other size (type one number + Enter), e.g. 43 or 135')
@@ -1156,7 +1531,7 @@
   }
   function closePresetDialog(restore = true) {
     $('presetDlg').classList.add('hidden');
-    if (restore && presetFocus?.isConnected && presetFocus.getClientRects().length) presetFocus.focus({ preventScroll: true });
+    if (restore) restoresFocus(presetFocus, ['btnTplMenu', 'btnMarkerPreset', 'btnPresetMenu', 'btnStartPreset', 'btnMore']);
     presetFocus = null;
   }
   function openPresetDialog(anchor) {
@@ -1205,7 +1580,7 @@
     const saved = await G.Ladders.flush();
     renderFavs(); renderPresetCard();
     closePresetDialog();
-    toast(!saved && G.PrefStorage.available === false
+    toast(!saved && G.PrefStorage.persistent === false
       ? L('预设已应用于本次会话；当前浏览器限制本地缓存', 'Presets applied for this session; local browser storage is unavailable')
       : applyNow
         ? L('实验室预设已长久保存，并已按常用型号重新识别与排版当前胶图（可撤销）', 'Lab presets saved and applied to the current gel (undo is available)')
@@ -1281,6 +1656,20 @@
     rows.push(['none', '不显示单位', 'No unit']);
     return rows.map(([v,zh,en]) => `<option value="${v}">${L(zh,en)}</option>`).join('');
   }
+  // Band sizes in the marker card follow that marker's own display unit, so a "bp" marker never
+  // lists "1 kb" in its band details while the figure prints "1000".
+  function bandSizeLabel(m, v) {
+    if (!v) return '';
+    const u = m.unit || App.sizeUnit();
+    if (u === 'kDa' || u === 'kDa-inline') {
+      const n = v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100;
+      return `${n} kDa`;
+    }
+    if (u === 'kb' || u === 'kb-inline') return `${G.Ladders.fmt(v, 'kb')} kb`;
+    if (u === 'bp' || u === 'bp-inline') return `${Math.round(v)} bp`;
+    if (u === 'none') return String(v);
+    return App.fmtSize(v);
+  }
   function renderMarkers() {
     const st = S(), r = range(), host = $('markerList'), scroll = $('panel').scrollTop;
     const a = document.activeElement, fc = a?.closest('.mk-card');
@@ -1308,7 +1697,7 @@
         ${needGuide?`<p class="marker-align-tip">${L('条带不准？点下方“核对条带”→“首尾两点快速对齐”，只需标出最大和最小 2 条带即可自动对齐全部。','Misaligned? Open Review bands and use 2-point quick align — mark the top & bottom bands to auto-align the rest.')}</p>`:mergeHint}
         <button class="btn sm primary marker-review" data-f="guide">${L('核对 / 快速校准条带','Review & align bands')}</button>
         ${detail('style',L('标签样式','Label style'),`<label class="marker-field"><span>${L('标签位置','Label side')}</span><select data-f="side"><option value="auto">${L('自动','Auto')}</option><option value="left">${L('左侧','Left')}</option><option value="right">${L('右侧','Right')}</option></select></label>${G.FigEdit.weightField('markerCardWeight-'+mi,m.weight)}${G.FigEdit.colorField('markerCardColor-'+mi,m.color)}<p class="hint">${L('字号在成图上方的“字体与字号”统一设置；点成图数字可单独标红。','Set the shared size in Fonts and sizes above the figure. Click a figure number to colour an individual label.')}</p>`)}
-        ${detail('bands',L('条带明细与修正','Band details and correction'),`<p class="hint">${L('勾选控制显示；未定位的条带请先点“定位”。','Tick to show a label; use Locate for a band that has not been located.')}</p><div class="list">${m.bands.map((b,k)=>`<div class="item"><label class="switch"><input type="checkbox" data-band="${k}" aria-label="${L('显示','Show')} ${esc(App.fmtSize(b.bp))}" ${b.show?'checked':''} ${b.excluded?'disabled':''}><span>${esc(App.fmtSize(b.bp))}${b.ref?' ★':''}</span></label><span class="tag ${b.manual?'man':b.matched?'ok':''}">${b.excluded?L('已移除','Removed'):b.manual?L('手动','Manual'):b.matched?L('已定位','Located'):L('未定位','Not located')}</span><button class="btn sm ghost" data-locate="${k}">${L('定位','Locate')}</button></div>`).join('')}</div><div class="marker-actions"><button class="btn sm" data-f="thin">${L('精简标签','Thin labels')}</button><button class="btn sm" data-f="align">${L('重新识别此泳道','Re-detect this lane')}</button></div><button class="btn sm ghost danger" data-f="del">${L('取消此 Marker','Remove marker role')}</button><p class="hint">${L('重新识别保留手动定位与隐藏/删除选择。操作均可撤销。','Re-detection keeps manual anchors and hidden/removed labels. Changes can be undone.')}</p>`)}
+        ${detail('bands',L('条带明细与修正','Band details and correction'),`<p class="hint">${L('勾选控制显示；未定位的条带请先点“定位”。','Tick to show a label; use Locate for a band that has not been located.')}</p><div class="list">${m.bands.map((b,k)=>{const bs=bandSizeLabel(m,b.bp);return `<div class="item"><label class="switch"><input type="checkbox" data-band="${k}" aria-label="${L('显示','Show')} ${esc(bs)}" ${b.show?'checked':''} ${b.excluded?'disabled':''}><span>${esc(bs)}${b.ref?' ★':''}</span></label><span class="tag ${b.manual?'man':b.matched?'ok':''}">${b.excluded?L('已移除','Removed'):b.manual?L('手动','Manual'):b.matched?L('已定位','Located'):L('未定位','Not located')}</span><button class="btn sm ghost" data-locate="${k}">${L('定位','Locate')}</button></div>`;}).join('')}</div><div class="marker-actions"><button class="btn sm" data-f="thin">${L('精简标签','Thin labels')}</button><button class="btn sm" data-f="align">${L('重新识别此泳道','Re-detect this lane')}</button></div><button class="btn sm ghost danger" data-f="del">${L('取消此 Marker','Remove marker role')}</button><p class="hint">${L('重新识别保留手动定位与隐藏/删除选择。操作均可撤销。','Re-detection keeps manual anchors and hidden/removed labels. Changes can be undone.')}</p>`)}
       </div>`;
     }).join('')||`<p class="marker-empty">${G.Ladders.favoritesOf(App.gelKind()).length
       ?L('还没有 Marker。点“点选 Marker 泳道”手动指定，或点上方“按常用重新识别”。','No marker yet. Use Pick a marker lane, or click Re-detect with starred above.')
@@ -1361,7 +1750,8 @@
     });
     $('laneList').querySelectorAll('[data-del]').forEach(b => b.onclick = done(() => { App.removeLane(+b.dataset.del); App.selLane = -1; toast(L('已删除泳道（Ctrl+Z 可撤销）', 'Lane deleted (Ctrl+Z to undo)')); }));
     $('laneCountNote').textContent = L(`${st.lanes.length} 孔`, `${st.lanes.length} wells`);
-    if (document.activeElement !== $('cropLaneN')) $('cropLaneN').value = r ? r[1] - r[0] + 1 : '';
+    const gridField = $('cropLaneN');
+    if (!(document.activeElement === gridField && gridFieldDirty)) gridField.value = r ? r[1] - r[0] + 1 : '';
     $('laneLinked').checked = st.laneLinked !== false;
   }
 
@@ -1538,6 +1928,7 @@
       ok = true;
     }
     $('coachText').innerHTML = msg;
+    $('coachText').title = $('coachText').textContent || '';
     $('coach').classList.toggle('done', ok);
     $('imgChip').classList.toggle('warn', st.saturatedInCrop > 0);
     $('imgChip').classList.toggle('ready', !st.saturatedInCrop);
@@ -1684,9 +2075,13 @@
 
   let lastSrcDim = '';
   App.on(what => {
-    if(what==='loaded'){if(rcSession)rcSession.close(null);closeMarkerLibrary(false);closePresetDialog(false);$('reuseRecentMenu').open=false;for(const id of ['rotationFine','contrastManual','gammaControls','gelDetectionDetails'])$(id).open=false;clearImageGrid();}
-    else if(what==='change'&&!$('markerLibDlg').classList.contains('hidden')&&(S()!==libraryState||libraryMarkers.some(m=>!S()?.markers.includes(m))))closeMarkerLibrary(false);
+    if(what==='loaded'){if(rcSession)rcSession.close(null);
+      const hadLib=!$('markerLibDlg').classList.contains('hidden'),hadPreset=!$('presetDlg').classList.contains('hidden');
+      closeMarkerLibrary(hadLib);closePresetDialog(hadPreset);
+      $('reuseRecentMenu').open=false;for(const id of ['rotationFine','contrastManual','gammaControls','gelDetectionDetails'])$(id).open=false;clearImageGrid();}
+    else if(what==='change'&&!$('markerLibDlg').classList.contains('hidden')&&(S()!==libraryState||libraryMarkers.some(m=>!S()?.markers.includes(m))))closeMarkerLibrary(true);
     if (!S()) return;
+    if (what === 'change' && pfSession && !$('preflightDlg').classList.contains('hidden')) renderPreflightSession();
     const curDim = App.src ? `${App.src.w}x${App.src.h}` : '';
     if (what === 'loaded') {
       lastSrcDim = curDim;
@@ -1724,9 +2119,10 @@
   window.addEventListener('resize', () => { if (S()) { updatePreview(); drawHisto(); } });
 
   G.UI = {
-    toast, updatePreview, figLanes, range, esc, markerUnitOptions, openMarkerLibrary, openPresetDialog, bindMarkerDialog, deleteCustomLadder, flushPending, archiveCurrent, offerDraft, ladderOptions, lastFig: () => lastFig, preflight, renderExposures, openProject, load, replaceWithAnnotations, isPhone, phoneMq,
+    toast, layoutOverlays, observeOverlay, updatePreview, figLanes, range, esc, markerUnitOptions, openMarkerLibrary, openPresetDialog, bindMarkerDialog, deleteCustomLadder, flushPending, archiveCurrent, offerDraft, ladderOptions, lastFig: () => lastFig, preflight, renderExposures, openProject, load, replaceWithAnnotations, isPhone, phoneMq, openHelp, closeHelp, restoresFocus,
     figZoom: () => figZoom,
-    setFigZoom(z) { figZoom = z; if (S()) updatePreview(); }
+    setFigZoom(z) { figZoom = z; if (S()) updatePreview(); },
+    backdropClick, modalOpen, trapTab
   };
   $('btnUndo').disabled = $('btnRedo').disabled = true;
   offerDraft();

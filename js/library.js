@@ -105,6 +105,7 @@
       savedAt: Date.now(), app: 'GelFigure ' + App.VERSION,
       ladders: clone(G.Ladders.defsFor(App.S.markers.map(m => m.ladderId))), sources,
       expIdx: App.exposures ? App.expIdx : null,
+      detection: App.gelDetection ? clone({ kind: App.gelDetection.kind, confidence: App.gelDetection.confidence || 0, reasons: App.gelDetection.reasons || [], manual: !!App.gelDetection.manual }) : null,
       summary: { images: sources.length, lanes: App.figureLanes().length, gelType: App.gelKind() } };
     status('pending');
     try {
@@ -141,14 +142,15 @@
       for (const p of all.slice().sort((a, b) => b.savedAt - a.savedAt)) {
         if (!p || !p.state || p.projectId === App.projectId) continue;
         let st;
-        try { st = JSON.parse(p.state); } catch (_) { continue; }
-        if (!App.hasUserAnnotations(st)) continue;
+        try { st = App.validateProjectState(JSON.parse(p.state)); } catch (_) { continue; }
+        if (!st || !App.hasUserAnnotations(st)) continue;
         const payload = App.extractReusableAnnotations(st, p.ladders);
         if (!payload) continue;
         const nonEmpty = payload.lanes.map(l => l.name.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
         const mk0 = payload.markers[0];
         const ladDefs = new Map((p.ladders || []).map(d => [d.id, d]));
-        const mkLad = mk0 && (G.Ladders.get(mk0.ladderId) || ladDefs.get(mk0.ladderId));
+        const liveLad = mk0 && G.Ladders.get(mk0.ladderId);
+        const mkLad = mk0 && (liveLad || ladDefs.get(mk0.ladderId));
         items.push({
           projectId: p.projectId,
           projectName: p.projectName || p.name || L('未命名项目', 'Untitled project'),
@@ -159,7 +161,8 @@
           previewNames: nonEmpty.slice(0, 5),
           groupCount: payload.groups.length,
           condCount: payload.conditions.length,
-          markerName: mkLad ? mkLad.name : ''
+          markerName: mkLad ? mkLad.name : '',
+          markerDeleted: !!(mk0 && !liveLad)
         });
         if (items.length >= limit) break;
       }
@@ -177,8 +180,13 @@
     });
     if (!App.S || App.S !== targetState) return { ok: false, stale: true };
     if (!meta || !meta.state) throw new Error(L('找不到这个历史项目的标注记录', 'Annotations not found in local history'));
-    const srcState = JSON.parse(meta.state);
+    const badAnnotations = L('该历史记录的标注数据已损坏，无法复用', 'The annotations in this history record are damaged and cannot be reused');
+    let srcState;
+    try { srcState = JSON.parse(meta.state); } catch (_) { throw new Error(badAnnotations); }
+    srcState = App.validateProjectState(srcState);
+    if (!srcState) throw new Error(badAnnotations);
     const payload = App.extractReusableAnnotations(srcState, meta.ladders);
+    if (!payload) throw new Error(badAnnotations);
     const summary = App.applyReusableAnnotations(payload, { keepStyle: false });
     App.commit();
     return Object.assign({ ok: true, projectName: meta.projectName || meta.name || '' }, summary);
@@ -195,6 +203,7 @@
         const rq = st.get('project:' + projectId);
         success(rq, () => {
           meta = rq.result; if (!meta) return;
+          if (!Array.isArray(meta.sources)) return;
           buffers = new Array(meta.sources.length);
           meta.sources.forEach((s, i) => { const b = st.get('img:' + s.sha256); success(b, () => { buffers[i] = b.result; }); });
         });
@@ -202,7 +211,9 @@
       return { meta, buffers };
     });
     const { meta, buffers } = saved;
+    const damaged = L('该历史记录已损坏，无法打开', 'This history record is damaged and cannot be opened');
     if (!meta) throw new Error(L('找不到这个历史项目', 'Project not found in local history'));
+    if (!Array.isArray(meta.sources) || !meta.state) throw new Error(damaged);
     if (buffers.some(b => !b)) throw new Error(L('缓存图片缺失，请打开保存的项目文件', 'A cached image is missing; open the saved project file'));
     // Undo can restore an earlier exposure's file metadata. Resolve its bytes by the saved hash,
     // rather than assuming the exposure picker still points at the same file.
@@ -210,14 +221,24 @@
       ? meta.expIdx : meta.sources.findIndex(s => s.sha256 === meta.sha256);
     const rec = meta.sources[at], raw = buffers[at];
     if (!rec || !raw) throw new Error(L('缓存项目不完整', 'Incomplete cached project'));
-    const state = JSON.parse(meta.state);
-    // Decode and validate before replacing the working session. Restoring never re-runs detection.
-    const input = await App.readInput({ name: rec.name, buffer: raw });
+    let state;
+    try { state = JSON.parse(meta.state); } catch (_) { throw new Error(damaged); }
+    // Decode and validate everything before replacing the working session. Restoring never re-runs
+    // detection; a corrupt record must not replace the live project or leave imported ladders behind.
+    let input;
+    try { input = await App.readInput({ name: rec.name, buffer: raw }); } catch (_) { throw new Error(damaged); }
     if (input.sha256 !== meta.sha256) throw new Error(L('缓存原图校验失败', 'Cached image checksum mismatch'));
-    (meta.ladders || []).forEach(d => G.Ladders.importDef(d));
-    App.newCachedProject(meta.projectId, meta.projectName);
+    const dims = { width: input.img.width, height: input.img.height };
+    const cleanState = App.validateProjectState(state, dims);
+    if (!cleanState) throw new Error(damaged);
+    const initial = typeof meta.initial === 'string' && App.parseInitialSnapshot(meta.initial, dims) ? meta.initial : null;
+    const autoRot = meta.autoRotation != null && typeof meta.autoRotation !== 'boolean' && Number.isFinite(+meta.autoRotation) ? +meta.autoRotation : null;
+    if (meta.ladders !== undefined && meta.ladders !== null && !Array.isArray(meta.ladders)) throw new Error(damaged);
+    const projectName = typeof meta.projectName === 'string' ? meta.projectName.trim().slice(0, 160) : '';
     const exposures = meta.expIdx == null ? null : meta.sources.map((s, i) => ({ ...s, buffer: buffers[i] }));
-    App.restoreSnapshot(input, state, meta.initial, meta.autoRotation, exposures, exposures ? at : null);
+    App.withProjectRollback(meta.ladders, meta.projectId, projectName, () => {
+      App.restoreSnapshot(input, cleanState, initial, autoRot, exposures, exposures ? at : null, meta.detection || null);
+    }, damaged);
     App.cachedSnapshot = App.snapshot();
     await App.saveDraft();
   };

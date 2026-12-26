@@ -158,31 +158,51 @@
     return segs;
   }
 
-  // Compose processed gel (canvas of the crop) into final panel raster, cutting hidden lanes.
-  // Returns {canvas, map(xCropPx) -> x in panel px, segs, gapPx}
-  function composeGel(S, cropCanvas, scalePtPerPx) {
-    const W = cropCanvas.width, H = cropCanvas.height;
-    const segs = segments(S, W);
+  // Segment pixel layout of the composed gel panel: hidden lanes are cut out and the remaining
+  // stretches are separated by the splice gap.
+  function gelLayout(S, cropW, cropH, scalePtPerPx) {
+    const segs = segments(S, cropW);
     const st = S.style;
     const gapPx = segs.length > 1 ? Math.max(1, Math.round((st.spliceStyle === 'line' ? 0 : st.spliceGapPt) / scalePtPerPx)) : 0;
     let total = 0;
     segs.forEach(s => { s.px0 = Math.round(s.x0); s.px1 = Math.round(s.x1); s.off = total; total += s.px1 - s.px0 + gapPx; });
     total -= gapPx;
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, total); c.height = H;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, H);
-    segs.forEach(s => ctx.drawImage(cropCanvas, s.px0, 0, s.px1 - s.px0, H, s.off, 0, s.px1 - s.px0, H));
-    // a position inside a cut-out stretch moves to the next kept segment's start, or with
-    // prefer = 'end' to the previous one's end (the right edge of a box that ends in a cut lane)
-    const map = (x, prefer) => {
+    return { segs, gapPx, width: Math.max(1, total), height: cropH };
+  }
+  // a position inside a cut-out stretch moves to the next kept segment's start, or with
+  // prefer = 'end' to the previous one's end (the right edge of a box that ends in a cut lane)
+  function gelMap(segs) {
+    const endOf = s => s.off + s.px1 - s.px0;
+    return (x, prefer) => {
       for (const s of segs) if (x >= s.px0 - 0.5 && x <= s.px1 + 0.5) return s.off + (x - s.px0);
       const next = segs.find(s => s.px0 > x), last = segs.filter(s => s.px1 < x).pop();
-      const endOf = s => s.off + s.px1 - s.px0;
       if (prefer === 'end') return last ? endOf(last) : next ? next.off : x;
       return next ? next.off : last ? endOf(last) : x;
     };
-    return { canvas: c, map, segs, gapPx };
+  }
+  // Panel geometry for a render state (crop-relative lanes/boxes) without rasterising the gel:
+  // export logging and legend hints use it so clamp limits and splice collapse match the renderer.
+  function gelGeometry(S, gelWidthMm) {
+    const cropW = Math.max(1, Math.round(S.crop.w)), cropH = Math.max(1, Math.round(S.crop.h));
+    const b = laneBounds(S.lanes, S.crop.w);
+    const hidden = S.lanes.some(l => l.hidden) ? S.lanes.reduce((a, l, i) => a + (l.hidden ? b[i][1] - b[i][0] : 0), 0) : 0;
+    const visible = Math.max(1, S.crop.w - hidden);
+    const W = gelWidthMm * MM;
+    const layout = gelLayout(S, cropW, cropH, W / visible);
+    return { map: gelMap(layout.segs), width: layout.width, height: layout.height, W, H: W * layout.height / layout.width };
+  }
+  // Compose processed gel (canvas of the crop) into final panel raster, cutting hidden lanes.
+  // Returns {canvas, map(xCropPx) -> x in panel px, segs, gapPx}
+  function composeGel(S, cropCanvas, scalePtPerPx) {
+    const H = cropCanvas.height;
+    const layout = gelLayout(S, cropCanvas.width, H, scalePtPerPx);
+    const segs = layout.segs, gapPx = layout.gapPx;
+    const c = document.createElement('canvas');
+    c.width = layout.width; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, H);
+    segs.forEach(s => ctx.drawImage(cropCanvas, s.px0, 0, s.px1 - s.px0, H, s.off, 0, s.px1 - s.px0, H));
+    return { canvas: c, map: gelMap(segs), segs, gapPx };
   }
 
   function autoAngle(labels, pitchPt, pt, family) {
@@ -370,7 +390,9 @@
           const rotHit = P ? `<rect x="${f(metrics.left)}" y="${f(-hitAsc)}" width="${f(Math.max(0.5, metrics.right - metrics.left))}" height="${f(Math.max(0.5, hitAsc + metrics.descent))}" fill="transparent"/>` : '';
           els.push(ed(`data-edit="lane" data-src="${src}"`, baseHit + `<g transform="translate(${f(ox)},${f(oy)}) rotate(${-tilt})">${rotHit}${nameTextEl(metrics, 0, 0, size, 'start', extra, weight)}</g>`));
           hMax = Math.max(hMax, tw * sn + size * cs * .8, tw * sn + hitAsc * cs);
-          for (const xx of [metrics.left, metrics.right]) for (const yy of [-hitAsc, metrics.descent]) { const gx = ox + xx * cs + yy * sn, gy = oy - xx * sn + yy * cs; grow(gx, gy, gx, gy); }
+          const pts = [[metrics.left, -hitAsc], [metrics.right, -hitAsc], [metrics.right, metrics.descent], [metrics.left, metrics.descent]]
+            .map(([xx, yy]) => [ox + xx * cs + yy * sn, oy - xx * sn + yy * cs]);
+          pts.forEach(([gx, gy]) => grow(gx, gy, gx, gy));
         }
       });
       if (narrowTilt) overlap(G.L('泳道过窄：即使 90° 标签也会重叠，请减小字号或增大图宽', 'Lanes are too narrow: even 90° labels overlap; use a smaller font or a wider figure'));
@@ -378,13 +400,21 @@
       yTop = baseline - (anyTilt ? hMax + lp * .35 : Math.max(lp * 1.3, ...labels.map(l => Math.max(l.size, l.metrics.ascent) + l.size * 0.32)));
     };
     const drawConditions = () => {
+      let condOverlap = false;
       for (let k = conds.length - 1; k >= 0; k--) {
         const c = conds[k], cp = c.pt || pt, cw = weightOf(c.weight == null ? curWeight : c.weight);
+        let prevRight = -Infinity;
         vis.forEach(o => {
           const v = c.values[o.i], src = o.l.src != null ? o.l.src : o.i;
           // a wide invisible hit area makes each cell easy to click in the preview
           const hit = P ? `<rect x="${f(X(o.i) - Math.min(pitch, 20) * 0.45)}" y="${f(yTop - cp)}" width="${f(Math.min(pitch, 20) * 0.9)}" height="${f(cp * 1.25)}" fill="transparent"/>` : '';
-          if (v) els.push(ed(`data-edit="cond" data-r="${c.r}" data-src="${src}"`, hit + textEl(v, X(o.i), yTop, cp, 'middle', ` fill="${annotationColor(c.color)}"`, cw)));
+          if (v) {
+            els.push(ed(`data-edit="cond" data-r="${c.r}" data-src="${src}"`, hit + textEl(v, X(o.i), yTop, cp, 'middle', ` fill="${annotationColor(c.color)}"`, cw)));
+            const w = measure(v, cp, cw), half = w / 2 + Math.max(0.4, cp * 0.06);
+            grow(X(o.i) - w / 2, yTop - cp, X(o.i) + w / 2, yTop + cp * 0.25);
+            if (X(o.i) - half < prevRight) condOverlap = true;
+            prevRight = Math.max(prevRight, X(o.i) + half);
+          }
           else if (P) els.push(ed(`data-edit="cond" data-r="${c.r}" data-src="${src}"`, hit + textEl('·', X(o.i), yTop, cp, 'middle', phStyle, cw)));
         });
         const nm = c.name || (P ? G.L('条件', 'Condition') : '');
@@ -396,11 +426,13 @@
         }
         yTop -= cp * 1.3;
       }
+      if (condOverlap) overlap(G.L('条件行文字可能重叠：请缩短条件文字、减小字号或增大图宽', 'Condition row cells may overlap; shorten the labels, reduce font size or widen the figure'));
     };
     if (namesFirst) { drawLaneNames(); shiftConditionsForUnits(); drawConditions(); }
     else { shiftConditionsForUnits(); drawConditions(); drawLaneNames(); }
     // groups: line spanning lanes + shared text above
-    const groups = (S.groups || []).filter(g => g.from != null && g.to != null && S.lanes[g.from] && S.lanes[g.to]);
+    const groups = (S.groups || []).filter(g => g.from != null && g.to != null && S.lanes[g.from] && S.lanes[g.to] &&
+      Array.from({ length: Math.max(g.from, g.to) - Math.min(g.from, g.to) + 1 }, (_, d) => Math.min(g.from, g.to) + d).some(i => S.lanes[i] && !S.lanes[i].hidden));
     if (groups.length) {
       // a label wider than its line: wrap it to the line (default), shrink it (not below minFontPt),
       // or keep one line; whatever still sticks out is moved up a tier instead of overlapping
@@ -414,7 +446,7 @@
           const ins = (sg.lanes || []).filter(i => i >= a && i <= b && !S.lanes[i].hidden);
           if (ins.length) runs.push([X(ins[0]) - half, X(ins[ins.length - 1]) + half]);
         });
-        if (!runs.length) runs.push([X(a) - half, X(b) + half]);
+        if (!runs.length) return null;
         const x0 = runs[0][0], x1 = runs[runs.length - 1][1], cx = (x0 + x1) / 2;
         const gp = g.pt || pt, gw = weightOf(g.weight == null ? curWeight : g.weight), text = g.text || (P ? G.L('点击输入', 'Click to type') : '');
         let size = gp, lines = text ? String(text).split('\n') : [];
@@ -428,7 +460,7 @@
         // from the line up to the top of the text
         const h = lines.length ? size * 0.3 + (lines.length - 1) * size * LEAD + size : pt;
         return { g, k, runs, x0, x1, cx, size, gw, lines, tw, h, placeholder: !g.text, ext0: Math.min(x0, cx - tw / 2), ext1: Math.max(x1, cx + tw / 2) };
-      });
+      }).filter(Boolean);
       // neighbouring groups' lines are 0.16 pitch apart by design: a small margin keeps them on one tier
       const tiers = groupTiers(items, pt * 0.25);
       const tierH = tiers.map(ts => Math.max(pt * 1.7, ...ts.map(o => o.h + pt * 0.4)));
@@ -509,11 +541,11 @@
       const off = extent[side] ? extent[side] + 2 : 0;
       const attrs = `data-edit="arrow" data-k="${a.k != null ? a.k : k}"`;
       const glyph = SYM[a.sym];
-      const gw = glyph ? measure(glyph, pt * 1.15) : s * 1.3;   // width of the mark itself
+      const gw = glyph ? measure(glyph, pt * 1.15, a.weight) : s * 1.3;   // width of the mark itself
       const tw = measure(label, pt, a.weight);
       // written out directly: textEl would read "*" as the start of italic markup and drop it
       const mark = (x, dir) => glyph
-        ? `<text x="${f(x + dir * gw / 2)}" y="${f(y + pt * (a.sym === 'star' ? 0.62 : 0.4))}" font-size="${f(pt * 1.15)}" text-anchor="middle" fill="${col}">${esc(glyph)}</text>`
+        ? `<text x="${f(x + dir * gw / 2)}" y="${f(y + pt * (a.sym === 'star' ? 0.62 : 0.4))}" font-size="${f(pt * 1.15)}" text-anchor="middle" fill="${col}"${weightAttr(a.weight)}>${esc(glyph)}</text>`
         : `<path d="M${f(x)},${f(y)} L${f(x + dir * s * 1.3)},${f(y - s * 0.6)} L${f(x + dir * s * 1.3)},${f(y + s * 0.6)} Z" fill="${col}"/>`;
       if (side === 'right') {
         const x = W + 1.5 + off;
@@ -562,6 +594,9 @@
     boxes.forEach((b, k) => {
       const idx = b.k != null ? b.k : k;
       const x0 = gel.map(b.x) * sc, x1 = gel.map(b.x + b.w, 'end') * sc, y0 = b.y * sc, y1 = (b.y + b.h) * sc;
+      // a box that sits entirely inside a cut lane collapses when its edges map onto the same splice
+      // point; skip it instead of drawing a 1 pt sliver on the neighbouring lane
+      if (!(x1 - x0 > 0.01) || !(y1 - y0 > 0.01)) return;
       const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
       const dash = b.dash !== false ? ` stroke-dasharray="${f(pt * 0.45)} ${f(pt * 0.3)}"` : '';
       const sw = f(Math.max(lw, 0.5));
@@ -591,7 +626,8 @@
       const cs = Math.cos(rad), sn = Math.sin(rad), attrs = `data-edit="note" data-k="${n.k != null ? n.k : k}"`;
       // legacy arrow-only note (kept so old projects keep working)
       if (n.kind === 'arrow') {
-        const len = Math.max(4, Math.abs(+n.len || 0.12) * S.crop.w) * sc;
+        const lenFrac = Math.min(1, Math.max(0.01, Math.abs(+n.len || 0.12)));
+        const len = Math.max(4, lenFrac * S.crop.w) * sc;
         const hx = gel.map(n.x) * sc, hy = n.y * sc;
         const hs = Math.max(1.4, np * 0.42), tailX = hx - cs * len, tailY = hy - sn * len;
         const bxk = hx - cs * hs * 1.5, byk = hy - sn * hs * 1.5;      // arrowhead base centre
@@ -599,6 +635,7 @@
         els.push(ed(attrs, `<line x1="${f(tailX)}" y1="${f(tailY)}" x2="${f(bxk)}" y2="${f(byk)}" stroke="${noteColor(n)}" stroke-width="${f(Math.max(lw, 0.4))}"/>` +
           `<path d="M${f(hx)},${f(hy)} L${f(w1x)},${f(w1y)} L${f(w2x)},${f(w2y)} Z" fill="${noteColor(n)}"/>`));
         grow(tailX, tailY, tailX, tailY); grow(hx, hy, hx, hy);
+        grow(w1x, w1y, w1x, w1y); grow(w2x, w2y, w2x, w2y);
         return;
       }
       const x = gel.map(n.x) * sc, y = n.y * sc;
@@ -615,7 +652,8 @@
       if (n.arrow) {
         const aa = Number.isFinite(+n.arrowAngle) ? +n.arrowAngle : -90, ar = aa * Math.PI / 180;
         const acs = Math.cos(ar), asn = Math.sin(ar);
-        const len = Math.max(np * 1.5, Math.abs(+n.arrowLen || 0.18) * S.crop.w) * sc;
+        const arrowFrac = Math.min(1, Math.max(0.01, Math.abs(+n.arrowLen || 0.18)));
+        const len = Math.max(np * 1.5, arrowFrac * S.crop.w) * sc;
         const hx = x + acs * len, hy = y + asn * len;
         const edgeX = Math.abs(acs) > 1e-6 && bw ? (bw / 2) / Math.abs(acs) : Infinity;
         const edgeY = Math.abs(asn) > 1e-6 && bh ? (bh / 2) / Math.abs(asn) : Infinity;
@@ -626,6 +664,7 @@
         els.push(ed(attrs, `<line x1="${f(tailX)}" y1="${f(tailY)}" x2="${f(bxk)}" y2="${f(byk)}" stroke="${noteColor(n)}" stroke-width="${f(Math.max(lw, 0.4))}"/>` +
           `<path d="M${f(hx)},${f(hy)} L${f(w1x)},${f(w1y)} L${f(w2x)},${f(w2y)} Z" fill="${noteColor(n)}"/>`));
         grow(tailX, tailY, tailX, tailY); grow(hx, hy, hx, hy);
+        grow(w1x, w1y, w1x, w1y); grow(w2x, w2y, w2x, w2y);
       }
       if (!lines.length) return;
       const col = annotationColor(n.color, n.bg === 'white' ? '#000' : darkBg ? '#fff' : '#000'), extra = raw ? ` fill="${col}"` : phStyle;
@@ -736,8 +775,9 @@
           baseX = W + clear + pt * 1.2; baseY = iy0;
           prevRightBottom = iy0 + ih;
         }
-        const dx = Number.isFinite(+b.insetDx) ? +b.insetDx : 0;
-        const dy = Number.isFinite(+b.insetDy) ? +b.insetDy : 0;
+        // Keep old/hand-edited offsets within a sane range so the viewBox cannot balloon indefinitely.
+        const dx = clampInsetOffset(b.insetDx, W, H);
+        const dy = clampInsetOffset(b.insetDy, W, H);
         const ix = baseX + dx, iy = baseY + dy;
         const insetCol = annotationColor(b.color);
         const hitTop = label ? bp * 1.15 : 0;
@@ -770,6 +810,11 @@
   }
 
   const insetPos = v => v === 'bottom' || v === 'left' ? v : 'right';
+  function insetOffsetLimit(W, H) { return Math.max(120, Math.max(W, H) * 1.2); }
+  function clampInsetOffset(v, W, H) {
+    const n = Number.isFinite(+v) ? +v : 0, lim = insetOffsetLimit(W, H);
+    return Math.max(-lim, Math.min(lim, n));
+  }
 
-  G.Render = { build, composeGel, measure: measureText, wrapText, MM, laneBounds, fontName, fontStack, labelAngle, insetPos, annotationColor, fontNames: Object.freeze(Object.keys(FONTS)) };
+  G.Render = { build, composeGel, gelGeometry, insetOffsetLimit, clampInsetOffset, measure: measureText, wrapText, MM, laneBounds, fontName, fontStack, labelAngle, insetPos, annotationColor, fontNames: Object.freeze(Object.keys(FONTS)) };
 })(window);

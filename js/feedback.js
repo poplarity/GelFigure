@@ -82,9 +82,10 @@
  }
  function open(button){opener=button||document.activeElement;render();dlg.classList.remove('hidden');$('feedbackClose').focus();}
  function close(){readDraft();dlg.classList.add('hidden');if(opener?.isConnected)opener.focus();}
- dlg.addEventListener('click',e=>{if(e.target===dlg)close();});dlg.addEventListener('keydown',e=>{
+ dlg.addEventListener('click',e=>{if(e.target===dlg&&G.UI.backdropClick(e))close();});dlg.addEventListener('keydown',e=>{
+  if(e.isComposing||e.keyCode===229)return;
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}
-  if(e.key==='Tab'){const els=[...dlg.querySelectorAll('button,input,textarea,select,a[href]')].filter(el=>!el.disabled&&el.tabIndex!==-1&&el.getClientRects().length),first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
+  if(e.key==='Tab')G.UI.trapTab(e,dlg);
  });
  G.I18N.onChange(()=>{if(!dlg.classList.contains('hidden'))render();});
  G.Feedback={open,close,endpoint};

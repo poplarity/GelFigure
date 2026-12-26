@@ -8,8 +8,9 @@
     <p class="history-error hidden" id="historyError" role="status"></p><div id="projectLibrary"></div>
     <div class="history-footer"><button class="btn" id="historySave"></button><button class="btn" id="historyRetry"></button></div></div>`;
   document.body.appendChild(dlg);
-  let opener = null, revision = 0, working = false;
+  let opener = null, revision = 0, working = false, pendingRename = null, activeRename = null;
   function close() {
+    if (activeRename) activeRename.done(false, false);
     revision++; dlg.classList.add('hidden');
     const target = opener && opener.isConnected && opener.getClientRects().length ? opener : $(UI.isPhone() ? 'btnMore' : 'cacheStatus');
     target.focus();
@@ -39,6 +40,8 @@
   }
   async function action(fn) {
     if (working) return;
+    if (activeRename) activeRename.done(false, false);
+    if (pendingRename) { const p = pendingRename; try { await p; } catch (_) {} if (working || pendingRename) return; }
     working = true; dlg.classList.add('working'); dlg.setAttribute('aria-busy', 'true');
     try { await fn(); } catch (e) { error(L('操作未完成：', 'Could not complete: ') + e.message); }
     finally { working = false; dlg.classList.remove('working'); dlg.setAttribute('aria-busy', 'false'); }
@@ -71,9 +74,17 @@
           try { await App.restoreHistory(id); close(); UI.toast(L('已恢复原图和全部调整', 'Restored original images and all edits')); }
           finally { App.busy(false); }
         });
-        card.querySelector('.rename-project').onclick = () => rename(card, id);
+        card.querySelector('.rename-project').onclick = async () => {
+          // Safari/WebKit does not blur a focused input when a button is clicked, so finish any open
+          // rename explicitly before opening the next one instead of waiting only for its onblur.
+          if (activeRename) activeRename.done(false, false);
+          if (pendingRename) { try { await pendingRename; } catch (_) {} }
+          const fresh = [...dlg.querySelectorAll('[data-project]')].find(c => c.dataset.project === id);
+          if (fresh) rename(fresh, id);
+        };
         card.querySelector('.delete-project').onclick = () => action(async () => {
-          if (!confirm(L('删除这个本地缓存项目？已下载的项目文件不会删除。', 'Delete this locally cached project? Downloaded project files are kept.'))) return;
+          const nm = card.querySelector('.open-project')?.textContent.trim() || '';
+          if (!confirm(L(`删除本地缓存项目「${nm}」？已下载的项目文件不会删除。`, `Delete the locally cached project “${nm}”? Downloaded project files are kept.`))) return;
           await App.deleteHistory(id); await render(); await UI.offerDraft();
           (dlg.querySelector('.open-project') || $('historyClose')).focus();
         });
@@ -85,28 +96,64 @@
     }
   }
   function rename(card, id) {
-    if (working || card.querySelector('input')) return;
+    if (working || pendingRename || card.querySelector('input')) return;
     const old = card.querySelector('.open-project'), input = document.createElement('input');
     input.type = 'text'; input.maxLength = 160; input.value = old.textContent;
     input.setAttribute('aria-label', L('项目名称', 'Project name'));
     old.replaceWith(input); input.focus(); input.select();
+    const oldText = old.textContent;
+    // Put the original button back in place instead of rebuilding the whole list. Rebuilding while a
+    // click on another card is still in flight removes that card's button mid-click (notably Firefox),
+    // swallowing the click that caused this blur.
+    const restoreButton = text => { old.textContent = text; if (input.isConnected) input.replaceWith(old); };
     let finished = false;
-    const finish = cancel => {
+    const finish = (cancel, fromKey = false) => {
       if (finished) return; finished = true;
-      action(async () => {
-        if (!cancel) await App.renameHistory(id, input.value); await render(); await UI.offerDraft();
-        if (!dlg.classList.contains('hidden')) dlg.querySelector(`[data-project="${id}"] .rename-project`)?.focus();
-      });
+      activeRename = null;
+      if (cancel) {
+        restoreButton(oldText);
+        if (fromKey && !dlg.classList.contains('hidden')) dlg.querySelector(`[data-project="${id}"] .rename-project`)?.focus();
+        return;
+      }
+      // Commit without blocking the click that caused this blur (e.g. opening or renaming another card).
+      const job = (async () => {
+        try {
+          await App.renameHistory(id, input.value);
+          restoreButton(input.value.trim().slice(0, 160) || oldText);
+          await UI.offerDraft();
+          if (fromKey && !dlg.classList.contains('hidden')) dlg.querySelector(`[data-project="${id}"] .rename-project`)?.focus();
+        } catch (e) {
+          restoreButton(oldText);
+          error(L('操作未完成：', 'Could not complete: ') + e.message);
+        }
+        finally { if (pendingRename === job) pendingRename = null; }
+      })();
+      pendingRename = job;
     };
-    input.onblur = () => finish(false);
+    activeRename = { done: finish };
+    // Do not commit half-typed pinyin when an IME composition ends by losing focus.
+    let composing = false, afterComp = 0;
+    input.addEventListener('compositionstart', () => { composing = true; clearTimeout(afterComp); });
+    input.addEventListener('compositionend', () => {
+      composing = false;
+      afterComp = setTimeout(() => { if (document.activeElement !== input) finish(false, false); }, 0);
+    });
+    input.onblur = () => {
+      if (composing) return;   // compositionend / timeout finishes it
+      finish(false, false);
+    };
     input.onkeydown = e => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(e.key === 'Escape'); }
+      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(e.key === 'Escape', true); }
     };
   }
-  async function open() {
+  async function open(explicitOpener) {
     if (working) return;
-    opener = document.activeElement;
+    // onclick handlers pass an Event here; only a real rendered element is a meaningful focus target.
+    const el = explicitOpener && explicitOpener.nodeType === 1 ? explicitOpener : null;
+    const active = document.activeElement;
+    const usable = n => n && n.isConnected && n.getClientRects().length > 0;
+    opener = usable(el) ? el : (usable(active) && !dlg.contains(active) ? active : null);
     UI.flushPending();
     document.querySelectorAll('.menu').forEach(m => m.classList.add('hidden'));
     if (G.Mobile) G.Mobile.closeSheets();
@@ -118,18 +165,13 @@
     });
   }
   $('historyClose').onclick = close;
-  dlg.addEventListener('click', e => { if (e.target === dlg && !working) close(); });
+  dlg.addEventListener('click', e => { if (e.target === dlg && !working && UI.backdropClick(e)) close(); });
   dlg.addEventListener('keydown', e => {
     if (e.isComposing || e.keyCode === 229) return;
     // Keep project shortcuts (Delete, H, undo) out of the editor beneath this dialog.
     e.stopPropagation();
     if (e.key === 'Escape' && !working) { e.preventDefault(); close(); }
-    if (e.key === 'Tab') {
-      const els = [...dlg.querySelectorAll('button:not(:disabled),input')].filter(el => el.getClientRects().length);
-      const first = els[0], last = els[els.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
+    if (e.key === 'Tab') UI.trapTab(e, dlg);
   });
   $('historySave').onclick = () => { close(); $('btnSaveProj').click(); };
   $('historyRetry').onclick = open;

@@ -23,7 +23,7 @@
   function setView(v) {
     if (!phone()) return;
     VIEWS.forEach(k => body.classList.toggle('view-' + k, k === v));
-    $('mNav').querySelectorAll('button[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+    $('mNav').querySelectorAll('button[data-view]').forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     if (S()) requestAnimationFrame(() => { placeBannerTop(); if (v === 'raw') G.Editor.resize(); else if (v === 'fig') UI.updatePreview(); });
     selSync();
   }
@@ -31,7 +31,7 @@
   const banner = $('modeBanner'), bannerHome = banner.parentNode;
   function placeBanner(ph) {
     if (ph && banner.parentNode !== body) body.appendChild(banner);
-    else if (!ph && banner.parentNode !== bannerHome) bannerHome.appendChild(banner);
+    else if (!ph) { if (G.FigEdit && G.FigEdit.placeModeBanner) G.FigEdit.placeModeBanner(); else if (banner.parentNode !== bannerHome) bannerHome.appendChild(banner); }
   }
   let wasPhone = null;
   function sync() {
@@ -60,22 +60,57 @@
     if (b.id === 'mExport') openExport(); else setView(b.dataset.view);
   });
   // tools that need the image or the figure take you there
-  const TOOL_VIEW = { btnAddArrow: 'raw', btnAddBox: 'raw', btnAddBracket: 'raw', btnAddGroup: 'fig', btnAddCond: 'fig', btnAddLabel: 'fig',
+  const TOOL_VIEW = { btnAddArrow: 'raw', btnAddBox: 'raw', btnAddBracket: 'raw', btnAddGroup: 'fig', btnAddCond: 'fig', btnAddLabel: 'fig', btnAddNote: 'fig',
     btnRedetectCrop: 'raw', btnAutoLanes: 'raw' };
   Object.entries(TOOL_VIEW).forEach(([id, v]) => $(id).addEventListener('click', () => {
     if (!phone() || !S()) return;
-    if (/^btnAdd(Arrow|Box|Bracket|Group)$/.test(id) && !App.mode) return;   // the tool was switched off
+    if (/^btnAdd(Arrow|Box|Bracket|Group|Note)$/.test(id) && !App.mode) return;   // the tool was switched off
     setView(v);
   }));
 
   /* ---------- sheets ---------- */
-  function openSheet(id) { closeSheets(); $(id).classList.remove('hidden'); }
-  function closeSheet(w) { if (w.classList.contains('hidden')) return; w.classList.add('hidden'); if (w.id === 'resultSheet') dropResult(); }
-  function closeSheets() { document.querySelectorAll('.sheet-wrap').forEach(closeSheet); }
-  document.querySelectorAll('.sheet-wrap').forEach(w => w.addEventListener('click', e => {
-    if (e.target === w || e.target.closest('[data-close]')) closeSheet(w);
-  }));
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
+  // Sheets are modal dialogs: the keyboard enters the sheet when it opens, stays inside it, and
+  // returns to whatever opened it (More / Export / the button that started an export) on close.
+  let sheetOpener = null;
+  const visible = el => !!el && el.isConnected && el.getClientRects().length > 0;
+  function restoreSheetFocus() {
+    const t = [sheetOpener, phone() ? $('mExport') : null, phone() ? $('btnMore') : null, $('btnMore')].find(visible) || null;
+    if (t) t.focus({ preventScroll: true });
+    sheetOpener = null;
+  }
+  function openSheet(id, opener) {
+    const prev = opener || (document.activeElement && document.activeElement !== document.body ? document.activeElement : sheetOpener);
+    closeSheets(false);
+    sheetOpener = prev;
+    const w = $(id);
+    w.classList.remove('hidden');
+    w.focus({ preventScroll: true });
+  }
+  function closeSheet(w, restore = true) {
+    if (w.classList.contains('hidden')) return;
+    w.classList.add('hidden');
+    if (w.id === 'resultSheet') dropResult();
+    if (restore) restoreSheetFocus();
+  }
+  function closeSheets(restore = true) {
+    let any = false;
+    document.querySelectorAll('.sheet-wrap').forEach(w => {
+      if (!w.classList.contains('hidden')) { any = true; closeSheet(w, false); }
+    });
+    if (any && restore) restoreSheetFocus();
+  }
+  document.querySelectorAll('.sheet-wrap').forEach(w => {
+    w.tabIndex = -1;
+    w.addEventListener('click', e => {
+      if ((e.target === w && UI.backdropClick(e)) || e.target.closest('[data-close]')) closeSheet(w);
+    });
+    w.addEventListener('keydown', e => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(w); return; }
+      if (e.key === 'Tab') { e.stopPropagation(); UI.trapTab(e, w); }
+    });
+  });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing) closeSheets(); });
 
   /* export: every format, the resolution, and a size check (phones cannot draw huge canvases) */
   const PX_LIMIT = 16.7e6;   // Safari's canvas area limit (4096²): larger renders come out blank
@@ -103,7 +138,7 @@
     if (!S()) { UI.toast(L('先打开一张凝胶图', 'Open a gel image first')); return; }
     if (G.FigEdit) G.FigEdit.closePop();
     exportSync();
-    openSheet('exportSheet');
+    openSheet('exportSheet', $('mExport'));
   }
   $('mDpiSeg').addEventListener('click', e => {
     const b = e.target.closest('button[data-dpi]'); if (!b || !S()) return;
@@ -125,12 +160,12 @@
     open: () => $('fileInput').click(),
     replaceKeep: () => $('replaceImgInput').click(),
     openProj: () => $('projInput').click(),
-    history: () => G.HistoryUI.open(),
+    history: () => G.HistoryUI.open($('btnMore')),
     saveProj: () => $('btnSaveProj').click(),
     saveTpl: () => $('btnSaveTpl').click(),
     loadTpl: () => $('tplInput').click(),
     presets: () => $('btnPresetMenu').click(),
-    help: () => $('helpDlg').classList.remove('hidden'),
+    help: () => UI.openHelp($('btnMore')),
     updates: () => G.Updates.open($('btnMore')),
     community: () => G.ExportSupport.openHub($('btnMore')),
     lang: () => $('btnLang').click(),
@@ -139,7 +174,7 @@
   $('btnMore').onclick = () => {
     const has = !!S();
     $('moreSheet').querySelectorAll('[data-m="replaceKeep"],[data-m="saveProj"],[data-m="saveTpl"],[data-m="loadTpl"],[data-m="reset"]').forEach(b => b.classList.toggle('hidden', !has));
-    openSheet('moreSheet');
+    openSheet('moreSheet', $('btnMore'));
   };
   $('moreSheet').addEventListener('click', e => {
     const b = e.target.closest('[data-m]'); if (!b) return;
@@ -155,7 +190,8 @@
   const canShare = f => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [f] })); } catch (e) { return false; } };
   function dropResult() { resultFile = null; $('rsImg').removeAttribute('src'); }
   function showResult(blob, name) {
-    closeSheets();
+    const openerPrev = sheetOpener || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
+    closeSheets(false);
     const ext = (name.split('.').pop() || '').toLowerCase();
     resultFile = new File([blob], name, { type: blob.type || TYPES[ext] || 'application/octet-stream' });
     const pic = /^image\/(png|jpeg)$/.test(resultFile.type), share = canShare(resultFile);
@@ -173,7 +209,9 @@
     $('rsWechat').classList.toggle('hidden', !inWeChat);
     $('rsTip').textContent = pic ? L('长按图片即可存到相册或发给朋友。', 'Long-press the picture to save it to Photos or send it.')
       : share ? L('用“分享 / 存储”可以存到“文件”或发到其他 App。', 'Use Share / Save to put it in Files or send it to another app.') : '';
+    sheetOpener = openerPrev || $('mExport');
     $('resultSheet').classList.remove('hidden');
+    $('resultSheet').focus({ preventScroll: true });
   }
   G.Export.deliver = (blob, name) => { if (!handOver()) return false; showResult(blob, name); return true; };
   $('rsShare').onclick = async () => {
@@ -203,6 +241,7 @@
     }
     bar.classList.toggle('hidden', !html);
     if (html && bar.dataset.sig !== name + html) { bar.dataset.sig = name + html; $('selName').textContent = name; $('selBtns').innerHTML = html; }
+    UI.layoutOverlays?.();
   }
   $('selBtns').addEventListener('click', e => {
     const b = e.target.closest('button[data-s]'), st = S(); if (!b || !st) return;

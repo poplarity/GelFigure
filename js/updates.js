@@ -39,13 +39,10 @@
   function open(button){
     G.UI.flushPending();hideNotice();opener=button||document.activeElement;renderDialog();dialog.classList.remove('hidden');$('updatesClose').focus({preventScroll:true});
   }
-  dialog.addEventListener('click',e=>{if(e.target===dialog)close();});
+  dialog.addEventListener('click',e=>{if(e.target===dialog&&G.UI.backdropClick(e))close();});
   dialog.addEventListener('keydown',e=>{
     e.stopPropagation();if(e.isComposing)return;if(e.key==='Escape'){e.preventDefault();close();return;}
-    if(e.key==='Tab'){
-      const list=[...dialog.querySelectorAll('button,a[href],[tabindex="0"]')].filter(el=>el.getClientRects().length),first=list[0],last=list.at(-1);
-      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
-    }
+    if(e.key==='Tab')G.UI.trapTab(e,dialog);
   });
   card.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){e.stopPropagation();hideNotice();}});
   for(const id of ['btnUpdates','btnUpdatesStart','btnHelpUpdates'])$(id).onclick=()=>open($(id));

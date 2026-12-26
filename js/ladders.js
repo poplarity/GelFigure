@@ -171,7 +171,14 @@
   const INLINE_UNITS = ['bp-inline', 'kb-inline', 'kDa-inline'];
   const isInlineUnit = unit => INLINE_UNITS.includes(unit);
   const proteinNumber = v => (v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100);
-  const kbNumber = v => (Math.round(v / 100) / 10).toString();
+  // kb keeps small bands honest (75 bp -> 0.075 kb, not 0.1 kb) and keeps 1.25 kb exact
+  const kbNumber = v => {
+    if (!Number.isFinite(+v)) return String(v);
+    const k = +v / 1000;
+    if (Math.abs(k) >= 10) return String(Math.round(k * 10) / 10);
+    if (Math.abs(k) >= 1) return String(Math.round(k * 100) / 100);
+    return String(Math.round(k * 1000) / 1000);
+  };
   function fmt(v, unit) {
     if (unit === 'none') return String(v);
     const k = unit === 'kDa' || unit === 'kDa-inline' ? 'kDa' : (unit === 'kb' || unit === 'kb-inline' ? 'kb' : 'bp');

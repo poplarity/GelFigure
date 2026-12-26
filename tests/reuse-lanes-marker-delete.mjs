@@ -490,6 +490,7 @@ export async function reuseLanesMarkerChecks(browser, base, root, engine) {
 
       // Re-type empty to show remaining items, then click Clear all
       await p.locator('#floatEd').fill('');
+      p.once('dialog', d => d.accept());
       await p.locator('#fedSuggest [data-recent-clear]').click();
       assert.deepEqual(await p.evaluate(() => App.recentLaneNames()), []);
       assert(await p.locator('#fedSuggest').evaluate(el => el.classList.contains('hidden')));

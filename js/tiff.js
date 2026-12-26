@@ -107,16 +107,29 @@
     while (i < src.length && op < expected) {
       let n = src[i++];
       if (n > 127) n -= 256;
-      if (n >= 0) { for (let k = 0; k <= n && op < expected; k++) out[op++] = src[i++]; }
-      else if (n !== -128) { const b = src[i++]; for (let k = 0; k < 1 - n && op < expected; k++) out[op++] = b; }
+      if (n >= 0) { if (i + n >= src.length) break; for (let k = 0; k <= n && op < expected; k++) out[op++] = src[i++]; }
+      else if (n !== -128) { if (i >= src.length) break; const b = src[i++]; for (let k = 0; k < 1 - n && op < expected; k++) out[op++] = b; }
     }
-    return out;
+    // Report the bytes actually decoded, so a truncated stream cannot pass as zero-filled rows.
+    return out.subarray(0, op);
+  }
+
+  function tiffDamaged() {
+    const e = new Error(G.L('TIFF 文件已损坏或数据不完整，无法读取（请确认文件已完整导出）', 'The TIFF file is damaged or incomplete and cannot be read (check that the file was exported completely)'));
+    e.tiffDamaged = true;
+    return e;
   }
 
   async function inflate(src) {
     if (typeof DecompressionStream === 'undefined') throw new Error(G.L('浏览器不支持 Deflate 解压，请更新浏览器', 'This browser cannot decompress Deflate; please update it'));
-    const stream = new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
+    try {
+      const stream = new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch (err) {
+      // Firefox/WebKit reject corrupted Deflate data with a DOMException (AbortError) rather than
+      // RangeError; report it as a damaged file, not as an internal error.
+      throw tiffDamaged();
+    }
   }
 
   async function decompress(comp, bytes, expected) {
@@ -218,20 +231,26 @@
     const planes = planar === 2 ? spp : 1;
     const sppBlock = planar === 2 ? 1 : spp;
 
+    const validRange = (off, cnt) => Number.isInteger(off) && Number.isInteger(cnt) && off >= 0 && cnt >= 0 && off + cnt <= buffer.byteLength;
     if (!tiled) {
       const offs = t[273], counts = t[279];
-      const rps = Math.min((t[278] || [h])[0], h);
+      if (!Array.isArray(offs) || !offs.length) throw tiffDamaged();
+      const rps = Math.max(1, Math.min((t[278] || [h])[0], h));
       const stripsPerPlane = Math.ceil(h / rps);
-      for (let s = 0; s < offs.length; s++) {
+      for (let s = 0; s < stripsPerPlane * planes; s++) {
         const plane = Math.floor(s / stripsPerPlane);
-        if (plane >= planes) break;
         const sy = (s % stripsPerPlane) * rps;
         const rows = Math.min(rps, h - sy);
         const expected = packed ? rows * rowB : rows * w * sppBlock * bps;
-        const cnt = counts ? counts[s] : expected;
-        let block = await decompress(comp, new Uint8Array(buffer, offs[s], Math.min(cnt, buffer.byteLength - offs[s])), expected);
-        if (block === undefined) continue;
-        block = new Uint8Array(block.buffer.slice(block.byteOffset, block.byteOffset + Math.min(block.byteLength, expected)));
+        const off = offs[s];
+        let cnt = counts ? counts[s] : expected;
+        // Some imagers pad the final uncompressed strip's StripByteCounts to a full rps block.
+        if (comp === 1 && Number.isInteger(off) && off >= 0 && Number.isInteger(cnt) && cnt > expected && off + expected <= buffer.byteLength) cnt = expected;
+        if (!validRange(off, cnt)) throw tiffDamaged();
+        let block = await decompress(comp, new Uint8Array(buffer, off, cnt), expected);
+        // Missing/truncated pixel data must be rejected, never padded with zeros into a plausible gel.
+        if (!block || block.length < expected) throw tiffDamaged();
+        block = new Uint8Array(block.buffer.slice(block.byteOffset, block.byteOffset + expected));
         if (predictor === 2 && !packed) undoPredictor(block, w, rows, sppBlock, bits, le);
         const dst = packed ? sy * rowB : plane * w * h * bps + sy * w * sppBlock * bps;
         total.set(block.subarray(0, Math.min(block.length, total.length - dst)), dst);
@@ -239,17 +258,20 @@
     } else {
       const tw = t[322][0], th = t[323][0];
       const offs = t[324], counts = t[325];
+      if (!(tw > 0) || !(th > 0) || !Array.isArray(offs) || !Array.isArray(counts) || !offs.length) throw tiffDamaged();
       const across = Math.ceil(w / tw), down = Math.ceil(h / th);
       const perPlane = across * down;
-      for (let k = 0; k < offs.length; k++) {
+      for (let k = 0; k < perPlane * planes; k++) {
         const plane = Math.floor(k / perPlane);
-        if (plane >= planes) break;
         const idx = k % perPlane;
         const tx = (idx % across) * tw, ty = Math.floor(idx / across) * th;
         const rowBytes = packed ? Math.ceil(tw * bits / 8) : tw * sppBlock * bps;
         const expected = th * rowBytes;
-        let block = await decompress(comp, new Uint8Array(buffer, offs[k], counts[k]), expected);
-        block = new Uint8Array(block.buffer.slice(block.byteOffset, block.byteOffset + Math.min(block.byteLength, expected)));
+        const off = offs[k], cnt = counts[k];
+        if (!validRange(off, cnt)) throw tiffDamaged();
+        let block = await decompress(comp, new Uint8Array(buffer, off, cnt), expected);
+        if (!block || block.length < expected) throw tiffDamaged();
+        block = new Uint8Array(block.buffer.slice(block.byteOffset, block.byteOffset + expected));
         if (predictor === 2 && !packed) undoPredictor(block, tw, th, sppBlock, bits, le);
         // tile widths are multiples of 16, so a packed tile starts on a byte boundary
         const copyW = packed ? Math.ceil(Math.min(tw, w - tx) * bits / 8) : Math.min(tw, w - tx) * sppBlock * bps;
@@ -415,7 +437,7 @@
         resolve({ width: c.width, height: c.height, data: gray, rgb: chromatic ? rgb : null, bits: 8, spp: 3, compression: 0, actualMax: mx, dpi: 0,
           colorStats: colorSamples ? { chroma: chromaSum / colorSamples, blueFrac: blueDom / colorSamples } : null });
       };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(G.L('无法读取该图片', 'Cannot read this image'))); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(G.L('无法读取该图片：文件可能已损坏，或不是浏览器支持的图片格式（支持 TIFF、PNG、JPEG、WebP、GIF、BMP 等常见格式）', 'Cannot read this image: the file may be damaged, or its format is not supported by this browser (TIFF, PNG, JPEG, WebP, GIF, BMP and similar formats are supported)'))); };
       img.src = url;
     });
   }
@@ -428,12 +450,64 @@
     return decodeBrowserImage(file);
   }
 
+  // Pixel density recorded by browser-decoded PNG / JPEG sources (pHYs, JFIF). 0 = not recorded:
+  // callers must not invent a fallback DPI and stamp it on exported pixels.
+  function imageDensity(buffer) {
+    const u = new Uint8Array(buffer), len = u.length;
+    if (len >= 8 && u[0] === 0x89 && u[1] === 0x50 && u[2] === 0x4e && u[3] === 0x47) {
+      const dv = new DataView(buffer); let p = 8;
+      while (p + 12 <= len) {
+        const n = dv.getUint32(p), type = String.fromCharCode(u[p + 4], u[p + 5], u[p + 6], u[p + 7]);
+        if (type === 'pHYs') {
+          if (n >= 9 && p + 17 <= len && u[p + 16] === 1) {
+            const x = dv.getUint32(p + 8), y = dv.getUint32(p + 12);
+            if (x > 0 && y > 0) return x * 0.0254;
+          }
+          return 0;
+        }
+        if (type === 'IDAT' || type === 'IEND') break;
+        if (n > len) break;
+        p += 12 + n;
+      }
+      return 0;
+    }
+    if (len >= 4 && u[0] === 0xff && u[1] === 0xd8) {
+      let p = 2;
+      while (p + 4 <= len) {
+        if (u[p] !== 0xff) break;
+        while (p < len && u[p] === 0xff) p++;
+        if (p >= len) break;
+        const marker = u[p++];
+        if (marker === 0xd9 || marker === 0xda) break;
+        if (marker >= 0xd0 && marker <= 0xd7) continue;
+        if (p + 2 > len) break;
+        const seg = (u[p] << 8) | u[p + 1];
+        if (seg < 2 || p + seg > len) break;
+        if (marker === 0xe0 && seg >= 14 && u[p + 2] === 0x4a && u[p + 3] === 0x46 && u[p + 4] === 0x49 && u[p + 5] === 0x46 && u[p + 6] === 0) {
+          const units = u[p + 9], xd = (u[p + 10] << 8) | u[p + 11];
+          if (units === 1 && xd > 0) return xd;
+          if (units === 2 && xd > 0) return xd * 2.54;
+          return 0;
+        }
+        p += seg;
+      }
+    }
+    return 0;
+  }
+
   // decode raw file bytes, whatever the format; notes lossy conversions in .warnings
   async function decodeBuffer(buffer, name) {
     const b = new Uint8Array(buffer, 0, Math.min(32, buffer.byteLength));
     const isTiff = (b[0] === 0x49 && b[1] === 0x49 && b[2] === 42) || (b[0] === 0x4d && b[1] === 0x4d && b[3] === 42);
-    if (isTiff) { const r = await decode(buffer); r.warnings = r.warnings || []; return r; }
+    if (isTiff) {
+      try { const r = await decode(buffer); r.warnings = r.warnings || []; return r; }
+      catch (e) {
+        if (e && (e.tiffDamaged || e instanceof RangeError || e instanceof TypeError || e.name === 'AbortError' || e.name === 'DataError' || e.name === 'InvalidStateError')) throw new Error(G.L('TIFF 文件已损坏或数据不完整，无法读取（请确认文件已完整导出）', 'The TIFF file is damaged or incomplete and cannot be read (check that the file was exported completely)'));
+        throw e;
+      }
+    }
     const r = await decodeBrowserImage(new File([buffer], name || 'image'));
+    r.dpi = imageDensity(buffer);
     r.warnings = [];
     const isPng = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
     if (isPng && b[24] === 16) r.warnings.push(G.L('这是 16 位 PNG，浏览器只能按 8 位读取，动态范围已降低。建议改用 16 位 TIFF。', 'This is a 16-bit PNG; browsers read it as 8-bit, so dynamic range is reduced. A 16-bit TIFF is better.'));

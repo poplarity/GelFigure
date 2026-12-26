@@ -47,15 +47,20 @@
     fullCanvas: document.createElement('canvas'),
     satCanvas: null,
     listeners: [],
-    hist: [], future: [],
+    hist: [], future: [], commitSeq: 0,
     selLane: -1, selArrow: -1,
     _installedSha: null,
   };
 
-  // In-session media cache & parallel undo metadata so replacing an image or deleting an in-use
-  // custom ladder remains cleanly undoable without bloating serialised App.S snapshots.
+  // In-session media cache & parallel undo metadata so replacing an image or deleting a custom
+  // ladder remains cleanly undoable without bloating serialised App.S snapshots.
   const mediaCache = new Map();
-  let histExtra = [], futureExtra = [], pendingRemovedLadders = [];
+  let histExtra = [], futureExtra = [];
+  // Lookup table of custom ladders deleted in this session (id -> { def, fav }). Each history slot
+  // stores the cumulative sorted list of currently-removed custom ladder IDs, so multi-step undo/redo
+  // never resurrects a deleted ladder and deleting an unused custom ladder still pushes an undo entry.
+  const deletedLadderDefs = new Map();
+  let sessionRemovedLadders = new Set();
   function registerMedia(sha) {
     if (!sha || !App.rawSrc || !App.srcBuffer) return;
     mediaCache.set(sha, {
@@ -66,13 +71,14 @@
   }
   function resetSessionMedia() {
     mediaCache.clear();
-    histExtra = []; futureExtra = []; pendingRemovedLadders = [];
+    histExtra = []; futureExtra = []; deletedLadderDefs.clear(); sessionRemovedLadders = new Set();
     App._installedSha = null;
   }
   function captureExtra() {
     const S = App.S;
     if (!S) return null;
-    const removed = pendingRemovedLadders.length ? pendingRemovedLadders.splice(0) : null;
+    sessionRemovedLadders.forEach(id => { if (G.Ladders.get(id)) sessionRemovedLadders.delete(id); });
+    const removed = sessionRemovedLadders.size ? [...sessionRemovedLadders].sort() : null;
     return {
       sha256: S.file && S.file.sha256 ? S.file.sha256 : null,
       exposures: App.exposures ? App.exposures.map(e => Object.assign({}, e)) : null,
@@ -86,8 +92,17 @@
   }
   function applyExtra(extra) {
     if (extra) {
-      if (Array.isArray(extra.removedLadders)) extra.removedLadders.forEach(id => G.Ladders.removeCustom(id));
-      (extra.ladders || []).forEach(d => G.Ladders.importDef(d));
+      const removedSet = new Set(Array.isArray(extra.removedLadders) ? extra.removedLadders : []);
+      sessionRemovedLadders = new Set(removedSet);
+      deletedLadderDefs.forEach((info, id) => {
+        if (removedSet.has(id)) {
+          if (G.Ladders.get(id)) G.Ladders.removeCustom(id);
+        } else {
+          if (!G.Ladders.get(id) && info.def) G.Ladders.importDef(info.def);
+          if (info.fav && G.Ladders.get(id) && !G.Ladders.isFavorite(id)) G.Ladders.toggleFavorite(id);
+        }
+      });
+      (extra.ladders || []).forEach(d => { if (!removedSet.has(d.id)) G.Ladders.importDef(d); });
       App.exposures = extra.exposures ? extra.exposures.map(e => Object.assign({}, e)) : null;
       App.expIdx = extra.exposures ? extra.expIdx : null;
       if (extra.initial) App.initial = extra.initial;
@@ -530,7 +545,14 @@
   };
 
   // ---------- resets ----------
-  App.initialState = function () { return App.initial ? JSON.parse(App.initial) : null; };
+  App.initialState = function () {
+    if (!App.initial) return null;
+    try {
+      const parsed = JSON.parse(App.initial);
+      const rawDims = App.rawSrc ? { width: App.rawSrc.w, height: App.rawSrc.h } : null;
+      return validateProjectState(parsed, rawDims) || null;
+    } catch (_) { return null; }
+  };
   // contrast back to what the import produced (automatic linear levels, gamma 1); polarity untouched
   App.resetLevels = function () {
     const I = App.initialState(), lv = App.S.levels;
@@ -541,13 +563,15 @@
   App.resetRotation = function () { App.setRotation(App.autoRotation || 0); App.afterRotation(); };
   // everything back to the moment after import; the undo chain starts again from there
   App.resetAll = function () {
-    if (!App.initial) return;
-    App.S = JSON.parse(App.initial);
+    const clean = App.initialState();
+    if (!clean) return false;
+    App.S = clean;
     applyExtra(null);
-    App.hist = [App.initial]; App.future = [];
+    App.hist = [App.snapshot()]; App.future = []; App.commitSeq++;
     histExtra = [captureExtra()]; futureExtra = [];
     savePrefs();
     App.emit('change');
+    return true;
   };
 
   /* Clipping in the crop, as two different things:
@@ -569,9 +593,20 @@
   App.bandClipFrac = function () { if (App.isColour()) return 0; const k = App.clipStats(); return App.S.bright ? k.highFrac : k.lowFrac; };
 
   // ---------- resolution ----------
+  // Pixel width of the composed gel panel (including any splice gaps inserted for cut lanes). This is
+  // the raster that is actually drawn at gelWidthMm, so it is the honest basis for effective DPI.
+  App.composedWidthPx = function () {
+    const S = App.S;
+    if (!S || !S.crop || !Array.isArray(S.lanes)) return S && S.crop ? S.crop.w : 0;
+    if (!S.lanes.some(l => l.hidden)) return S.crop.w;
+    try {
+      const geom = G.Render.gelGeometry(App.renderState(false), App.gelWidthMm());
+      return geom && geom.width > 0 ? geom.width : App.visibleWidthPx();
+    } catch (_) { return App.visibleWidthPx(); }
+  };
   // pixels of the gel actually placed per inch of the printed figure (no upsampling)
-  App.effectiveDpi = function () { return App.visibleWidthPx() / (App.gelWidthMm() / 25.4); };
-  App.maxSafeWidthMm = function (dpi) { return Math.floor(App.visibleWidthPx() / (dpi || 300) * 25.4); };
+  App.effectiveDpi = function () { return App.composedWidthPx() / (App.gelWidthMm() / 25.4); };
+  App.maxSafeWidthMm = function (dpi) { return Math.floor(App.composedWidthPx() / (dpi || 300) * 25.4); };
   App.autoCrop = function () {
     App.S.crop = E.autoCrop(App.ensureRot(), App.S.bright);
     App.cropMeta = E.autoCrop.meta || null;
@@ -695,8 +730,19 @@
     const S = App.S, c = App.cropImg();
     const r = E.detectLanes(c, S.bright);
     if (!r.centers.length) return 0;
+    let xs = r.centers.map(x => x + S.crop.x), pitch = r.pitch;
+    // In a narrow crop (<= ~4.5 lanes) lane walls can look like extra profile peaks and halve the
+    // voted pitch. Fall back to the whole-gel lattice only on narrow crops when that lattice yields
+    // centres inside the crop; never discard a valid detectLanes result or trap recovery on wide crops.
+    const refPitch = S.lanePitch > 0 ? S.lanePitch : 0;
+    if (refPitch && c.w / refPitch <= 4.5 && (pitch < refPitch * 0.6 || pitch > refPitch * 1.6)) {
+      let lat = null;
+      try { lat = E.detectLaneLattice(App.ensureRot(), S.bright, S.crop, App.cropMeta); } catch (_) { lat = null; }
+      const lx = lat ? lat.centers.filter(x => x >= S.crop.x && x <= S.crop.x + S.crop.w) : [];
+      if (lx.length) { xs = lx; pitch = lat.pitch; }
+    }
     // the crop is the user's statement of where the lanes are: keep edge lanes it deliberately includes
-    return replaceDetectedCrop(r.centers.map(x => x + S.crop.x), r.pitch);
+    return replaceDetectedCrop(xs, pitch);
   };
   // n lanes spread evenly across the crop width (default: keep the current in-crop count)
   App.evenLanesInCrop = function (n) {
@@ -877,8 +923,19 @@
     const S = App.S;
     if (i < 0 || i >= S.lanes.length) return;
     S.lanes.splice(i, 1);
+    const n = S.lanes.length;
     const shift = k => (k > i ? k - 1 : k);
-    S.groups = S.groups.filter(g => !(g.from === i && g.to === i)).map(g => ({ ...g, from: Math.min(shift(g.from), S.lanes.length - 1), to: Math.min(shift(g.to), S.lanes.length - 1) }));
+    // A group that spans the deleted lane keeps its remaining lanes: when the deleted lane was its
+    // right endpoint the range must shrink to the lane before it, not grow into the next lane.
+    S.groups = S.groups.flatMap(g => {
+      let a = Math.min(g.from, g.to), b = Math.max(g.from, g.to);
+      if (b < i) { /* unchanged */ }
+      else if (a > i) { a--; b--; }
+      else if (a === b) return [];
+      else { a = a > i ? a - 1 : a; b = b >= i ? b - 1 : b; }
+      a = Math.max(0, Math.min(a, n - 1)); b = Math.max(0, Math.min(b, n - 1));
+      return a <= b ? [{ ...g, from: a, to: b }] : [];
+    });
     S.conditions.forEach(c => c.values.splice(i, 1));
     S.markers = S.markers.filter(m => m.lane !== i);
     S.markers.forEach(m => { m.lane = shift(m.lane); });
@@ -899,9 +956,9 @@
 
   App.fixIndices = function () {
     const S = App.S, n = S.lanes.length;
-    S.groups.forEach(g => { g.from = Math.min(g.from, n - 1); g.to = Math.min(g.to, n - 1); });
+    S.groups = S.groups.filter(() => n > 0).map(g => { g.from = Math.max(0, Math.min(g.from, n - 1)); g.to = Math.max(0, Math.min(g.to, n - 1)); return g; });
     S.conditions.forEach(c => { c.values.length = n; for (let i = 0; i < n; i++) c.values[i] = c.values[i] || ''; });
-    S.markers = S.markers.filter(m => m.lane != null && m.lane < n);
+    S.markers = S.markers.filter(m => m.lane != null && m.lane >= 0 && m.lane < n);
   };
 
   App.sortLanesIfNeeded = function () {
@@ -929,9 +986,17 @@
 
     if (swap) {
       // re-detect on the turned gel; keep what the user typed, in lane order
-      const names = S.lanes.map(l => ({ name: l.name, nameRuns: l.nameRuns, nameStyle: l.nameStyle, weight: l.weight, hidden: !!l.hidden, markerExcluded: !!l.markerExcluded }));
+      const names = S.lanes.map(l => ({ name: l.name, nameRuns: l.nameRuns, nameStyle: l.nameStyle, weight: l.weight, hidden: !!l.hidden }));
       const conds = S.conditions.map(c => ({ name: c.name, pt: c.pt, color: c.color, weight: c.weight, values: S.lanes.map((_, i) => c.values[i] || '') }));
+      const groups0 = (S.groups || []).map(g => JSON.parse(JSON.stringify(g)));
+      const arrows0 = (S.arrows || []).map(a => JSON.parse(JSON.stringify(a)));
+      const boxes0 = (S.boxes || []).map(b => JSON.parse(JSON.stringify(b)));
+      const brackets0 = (S.brackets || []).map(b => JSON.parse(JSON.stringify(b)));
+      const labels0 = (S.labels || []).map(t => JSON.parse(JSON.stringify(t)));
       const notes = S.notes || [], noteWidth = S.crop.w;
+      // Only lock gelType across a 90° turn when the user explicitly chose it; otherwise let
+      // autoAll re-detect on the now-upright gel (keeping gelDetection.manual honest).
+      const keepKind = App.gelDetection && App.gelDetection.manual === true ? App.gelKind() : null;
       const unrotate = rotationPoint(oldW, oldH, -S.rotation);
       carryNotes(notes, (x, y) => { const p = unrotate(x, y); return E.orientPoint(E.orientCode(next), p.x, p.y, oldW, oldH); });
       const keepStyle = S.style, keepMode = S.displayMode, keepLevels = S.levels, keepRot = S.rotation;
@@ -943,18 +1008,45 @@
       if (E.orientSwap(S.orient)) S.rotation = 0;   // a quarter turn makes the deskew angle meaningless
       const hBefore = App.hist.length;              // autoAll commits on its own; that is part of this turn
       App.ensureSrc();
-      App.autoAll(true);
+      App.autoAll(true, keepKind ? { keepKind } : undefined);
       // the turned gel may detect a different number of wells; carry the names across in order anyway
       const n = Math.min(names.length, S.lanes.length);
       for (let i = 0; i < n; i++) {
         const s = names[i], l = S.lanes[i];
-        l.name = s.name; l.hidden = s.hidden;
+        // Do not overwrite a freshly auto-detected Marker's 'M' with an empty old sample name.
+        const keepAutoMarker = !s.name && l.name === 'M' && S.markers.some(m => m.lane === i);
+        if (!keepAutoMarker) l.name = s.name;
+        l.hidden = s.hidden;
         if (s.nameRuns && G.NameText.plain(G.NameText.normalize(s.nameRuns)) === l.name) l.nameRuns = G.NameText.normalize(s.nameRuns);
         if (s.nameStyle) l.nameStyle = G.NameText.style(s.nameStyle);
         if (s.weight) l.weight = s.weight;
-        if (s.markerExcluded) l.markerExcluded = true;
       }
       conds.forEach(c => { c.values = S.lanes.map((_, i) => c.values[i] || ''); S.conditions.push(c); });
+      // groups are lane-order semantics like conditions; map their endpoints through the new lane count
+      S.groups = groups0.map(g => {
+        let a = Math.min(g.from, g.to), b = Math.max(g.from, g.to);
+        if (a >= S.lanes.length) return null;
+        b = Math.min(b, S.lanes.length - 1);
+        return Object.assign(g, { from: a, to: b });
+      }).filter(Boolean);
+      const P = (x, y) => {
+        const p0 = unrotate(x, y);
+        const q = E.orientPoint(E.orientCode(next), p0.x, p0.y, oldW, oldH);
+        return rotationPoint(App.src.w, App.src.h, S.rotation)(q.x, q.y);
+      };
+      // A quarter turn swaps the two axes: old side arrows and side brackets collapse onto one line,
+      // so remove them honestly (Ctrl+Z restores). Boxes and notes map geometrically.
+      const newCrop = S.crop;
+      const boxes1 = boxes0.map(b => {
+        const qs = [P(b.x, b.y), P(b.x + b.w, b.y), P(b.x, b.y + b.h), P(b.x + b.w, b.y + b.h)];
+        const xs = qs.map(q => q.x), ys = qs.map(q => q.y);
+        return Object.assign(b, { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
+      });
+      const boxes2 = boxes1.filter(b => b.x < newCrop.x + newCrop.w && b.x + b.w > newCrop.x && b.y < newCrop.y + newCrop.h && b.y + b.h > newCrop.y && b.w > 0 && b.h > 0);
+      S.arrows = [];
+      S.brackets = [];
+      S.boxes = boxes2;
+      S.labels = labels0;
       carryNotes(notes, rotationPoint(App.src.w, App.src.h, S.rotation));
       notes.forEach(n => {
         const key = n.kind === 'arrow' ? 'len' : 'arrowLen';
@@ -965,7 +1057,9 @@
       // one turn = one undo step: drop the intermediate snapshot autoAll pushed with empty lanes
       if (App.hist.length === hBefore + 1) App.hist.splice(hBefore, 1);
       App.commit();
-      return { ok: true, redetected: true, lanesBefore: names.length, lanesAfter: S.lanes.length };
+      const unplaced = { arrows: arrows0.length, brackets: brackets0.length, boxes: boxes0.length - boxes2.length, notes: 0 };
+      return { ok: true, redetected: true, lanesBefore: names.length, lanesAfter: S.lanes.length, gelKind: S.gelType,
+        carried: { groups: S.groups.length, arrows: 0, boxes: boxes2.length, brackets: 0, labels: labels0.length, notes: notes.length }, unplaced };
     }
 
     // ---- no quarter turn: every coordinate goes through the same D4 element ----
@@ -997,6 +1091,19 @@
       b.w = Math.abs(q2.x - q1.x); b.h = Math.abs(q2.y - q1.y);
     });
     carryNotes(S.notes, P);
+    // side text is anchored to the gel edges: mirror its position and any custom angle too
+    (S.labels || []).forEach(t => {
+      if (!t) return;
+      const oldPos = t.pos === 'right' ? 'right' : t.pos === 'below' ? 'below' : 'left';
+      const hasAt = typeof t.at === 'number' && Number.isFinite(t.at);
+      if (flipX) {
+        if (oldPos === 'left') t.pos = 'right'; else if (oldPos === 'right') t.pos = 'left';
+        if (oldPos === 'below' && hasAt) t.at = Math.round((1 - t.at) * 1000) / 1000;
+      }
+      // A reflection (mirror or vertical flip) negates the angle; a 180° rotation does not.
+      if (flipX !== flipY && typeof t.angle === 'number' && Number.isFinite(t.angle)) t.angle = -t.angle;
+      if (flipY && (oldPos === 'left' || oldPos === 'right') && hasAt) t.at = Math.round((1 - t.at) * 1000) / 1000;
+    });
     // after a mirror, lane order must still run left to right; reorderLanes carries markers,
     // condition values and groups along with the lanes
     App.sortLanesIfNeeded();
@@ -1349,18 +1456,21 @@
         let revealed = false;
         m.bands = lad.sizes.map((bp, k) => {
           const p = prev.get(bp);
-          const matched = p && !fresh && p.excluded ? false : r[k].matched;
+          // Explicit hide/delete choices are terminal: re-matching (including resetting anchors or a
+          // fresh model fit) must never bring a deleted or hidden label back.
+          const excluded = !!(p && p.excluded), userHidden = !!(p && p.userHidden);
+          const matched = excluded ? false : r[k].matched;
           const manual = !!r[k].anchored;
           const wasKnown = !!(p && (p.matched || p.manual || p.show));
-          const show = p && !fresh
-            ? (p.excluded || p.userHidden ? false : wasKnown ? p.show : !!(matched || manual))
-            : !!(matched || manual);
+          const show = excluded || userHidden ? false
+            : fresh ? !!(matched || manual)
+            : wasKnown ? p.show : !!(matched || manual);
           if (p && !fresh && !wasKnown && show) revealed = true;
           return {
             bp, y: r[k].y + S.crop.y, matched, manual, show, ref: lad.ref.includes(bp),
             ...(p?.color==='red'?{color:'red'}:{}),
-            ...(p && !fresh && p.userHidden ? { userHidden: true } : {}),
-            ...(p && !fresh && p.excluded ? { excluded: true } : {})
+            ...(userHidden ? { userHidden: true } : {}),
+            ...(excluded ? { excluded: true } : {})
           };
         });
         m.score = r.score;
@@ -1440,8 +1550,8 @@
     return Math.max(1, S.crop.w - hidden);
   };
 
-  App.autoAll = function (fresh) {
-    const S = App.S;
+  App.autoAll = function (fresh, opts) {
+    const S = App.S, keep = opts && (opts.keepKind === 'dna' || opts.keepKind === 'protein') ? opts.keepKind : null;
     const T = (s) => { if (App.debug) document.title = 'STAGE ' + s; };
     T('deskew');
     if (fresh) { App.autoDeskew(); App.autoRotation = S.rotation; }
@@ -1455,9 +1565,10 @@
     const loaded = App.loadedLaneRange();
     if (loaded) App.setLaneRange(loaded[0], loaded[1]);
     T('marker');
-    App.guessGelType();
+    if (keep) { S.gelType = keep; App.gelDetection = { kind: keep, confidence: 1, reasons: [], manual: true, carried: true }; }
+    else App.guessGelType();
     App.autoMarkers();
-    App.confirmGelType();
+    if (!keep) App.confirmGelType();
     T('fix');
     App.fixIndices();
     App.updateSaturation();
@@ -1522,8 +1633,9 @@
   App.fmtSize = function (v) {
     if (!v) return '';
     if (App.gelKind() === 'protein') return (v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100) + ' kDa';
-    if (v >= 995) { const kb = Math.round(v / 100) / 10; return (kb % 1 ? kb.toFixed(1) : kb.toFixed(0)) + ' kb'; }
-    return (v >= 200 ? Math.round(v / 10) * 10 : Math.round(v)) + ' bp';
+    if (v >= 1000) return G.Ladders.fmt(Math.round(v), 'kb') + ' kb';
+    if (v >= 200) { const r = Math.round(v / 10) * 10; return (r >= 1000 ? Math.round(v) : r) + ' bp'; }
+    return Math.round(v) + ' bp';
   };
   App.arrowLabel = function (a) {
     let sz = '';
@@ -1590,7 +1702,9 @@
     const remap = new Map(keep.map((o, n) => [o, n]));
     const groups = S.groups.map((g, k) => {
       const a = Math.min(g.from, g.to), b = Math.max(g.from, g.to);
-      const ins = keep.filter(i => i >= a && i <= b);
+      // cut (hidden) lanes are not in the figure: a group must only span lanes that are still drawn,
+      // and a group whose lanes are all cut is dropped instead of being stretched across neighbours
+      const ins = keep.filter(i => i >= a && i <= b && !S.lanes[i].hidden);
       return ins.length ? { from: remap.get(ins[0]), to: remap.get(ins[ins.length - 1]), text: g.text, pt: g.pt, color:g.color, weight:g.weight, k } : null;
     }).filter(Boolean);
     return {
@@ -1671,54 +1785,70 @@
     const kind = targetKind === 'tiff' || targetKind === 'svg' || targetKind === 'pptx' ? targetKind : 'png';
     const S = App.S, st = S.style, out = [];
     const add = (level, text, fix, extra) => out.push(Object.assign({ level, text, fix }, extra || {}));
+    const fig = App.buildFigure(false), wmm = fig.w / G.Render.MM;
+    const isWidthOverlap = msg => !/Marker/i.test(msg);
+    const baseOverlaps = new Set((fig.overlaps || []).filter(isWidthOverlap));
     const eff = App.effectiveDpi(), effRound = Math.round(eff);
     const safe = App.maxSafeWidthMm(300), curW = App.gelWidthMm();
+    // Only block shrinking to `safe` when it genuinely causes new lane/condition overlaps or
+    // squeezes lanes below render.js's real rotated-label spacing (reusing App._lastGel with no extra PNG encode).
+    const widthFits = w => {
+      const lanes = Math.max(1, App.figureLanes().length);
+      const lp = st.lanePt || st.fontPt || 7;
+      if (lanes >= 2 && (w * G.Render.MM) / lanes < lp * 0.9) return false;
+      try {
+        const R = App.renderState(false);
+        const trial = G.Render.build(Object.assign({}, R, { style: Object.assign({}, R.style, { autoWidth: false, gelWidthMm: w }) }), App._lastGel, App._gelHref);
+        return !(trial.overlaps || []).filter(isWidthOverlap).some(m => !baseOverlaps.has(m));
+      } catch (_) { return false; }
+    };
     if (eff < 300) {
-      const fixWidth = safe >= 10 && curW > safe
+      const narrowOk = safe >= 10 && curW > safe && widthFits(safe);
+      const narrowBlocked = safe >= 10 && curW > safe && !narrowOk;
+      const fixWidth = narrowOk
         ? {
           label: L(`改为 ${safe} mm（保持 300 dpi）`, `Use ${safe} mm (300 dpi)`),
           doneLabel: () => L(`已将凝胶宽度设为 ${safe} mm（有效清晰度 ≥ 300 dpi）`, `Gel width set to ${safe} mm (effective resolution ≥ 300 dpi)`),
           run: () => { st.autoWidth = false; st.gelWidthMm = safe; }
         }
         : null;
-      if (kind === 'pptx') {
-        const pptxMsg = safe < 10
-          ? L(
-            `PPTX 中文字与线条均为矢量，且原图保留原始像素不插值放大，可直接导出用于 PPT 或实验记录。注意原图横向像素较少（当前 ${curW} mm 宽度下折算仅 ${effRound} dpi，最窄 10 mm 下仍不足 300 dpi），若按期刊印刷尺寸投稿建议更换更高分辨率原图。`,
-            `PPTX keeps all text and lines as crisp vectors and embeds the gel without upscaling — ready to export for slides or lab notes. Note that the source has limited horizontal pixels (${effRound} dpi at ${curW} mm; still below 300 dpi at the 10 mm minimum), so use a higher-resolution image for journal print.`)
-          : safe < 22
-            ? L(
-              `PPTX 中文字与线条全矢量清晰，且原图保留原始像素不插值放大，可直接导出用于 PPT 或实验记录。当前 ${curW} mm 胶宽按印刷尺寸折算原图为 ${effRound} dpi（300 dpi 印刷宽度仅 ${safe} mm，偏窄）；若按期刊 300 dpi 印刷宽度排版可改为 ${safe} mm。`,
-              `PPTX keeps all text and lines as crisp vectors and embeds the gel without upscaling — you can export directly for slides or lab notes. At ${curW} mm physical width the gel is ${effRound} dpi (300 dpi print width is ${safe} mm, quite narrow); use ${safe} mm if sizing for 300 dpi journal print.`)
-            : L(
-              `PPTX 中文字与线条全矢量清晰，且原图保留原始像素不插值放大，可直接导出用于 PPT 或实验记录。当前 ${curW} mm 胶宽按印刷尺寸折算原图有效清晰度为 ${effRound} dpi；若按期刊 300 dpi 印刷宽度排版，可一键改为 ${safe} mm。`,
-              `PPTX keeps all text and lines as crisp vectors and embeds the gel without upscaling — you can export directly for slides or lab notes. At the current ${curW} mm width, effective print resolution is ${effRound} dpi; use ${safe} mm if sizing for 300 dpi journal print.`);
-        add('warn', pptxMsg, fixWidth, { code: 'lowDpi', altPptx: false });
-      } else if (kind === 'svg') {
-        const svgMsg = safe < 10
-          ? L(
-            `SVG 中文字与线条均为矢量，且原图保留原始像素不插值拉伸，可直接导出。注意原图横向像素较少（当前 ${curW} mm 宽度下折算仅 ${effRound} dpi，最窄 10 mm 下仍不足 300 dpi），若按期刊印刷尺寸投稿建议更换更高分辨率原图。`,
-            `SVG keeps all text and lines as crisp vectors and embeds the gel without upscaling — ready to export directly. Note that the source has limited horizontal pixels (${effRound} dpi at ${curW} mm; still below 300 dpi at the 10 mm minimum), so use a higher-resolution image for journal print.`)
-          : safe < 22
-            ? L(
-              `SVG 中文字与线条全矢量清晰，且原图保留原始像素不插值拉伸，可直接导出。当前 ${curW} mm 胶宽按印刷尺寸折算原图为 ${effRound} dpi（300 dpi 印刷宽度仅 ${safe} mm，偏窄）；若按期刊 300 dpi 印刷宽度投稿可改为 ${safe} mm。`,
-              `SVG keeps all text and lines as crisp vectors and embeds the gel without upscaling — you can export directly. At ${curW} mm physical width the gel is ${effRound} dpi (300 dpi print width is ${safe} mm, quite narrow); use ${safe} mm if sizing for 300 dpi journal print.`)
-            : L(
-              `SVG 中文字与线条全矢量清晰，且原图保留原始像素不插值拉伸，可直接导出。当前 ${curW} mm 胶宽按印刷尺寸折算原图有效清晰度为 ${effRound} dpi；若按期刊 300 dpi 印刷宽度投稿，可一键改为 ${safe} mm。`,
-              `SVG keeps all text and lines as crisp vectors and embeds the gel without upscaling — you can export directly. At the current ${curW} mm width, effective print resolution is ${effRound} dpi; use ${safe} mm if sizing for 300 dpi journal print.`);
-        add('warn', svgMsg, fixWidth, { code: 'lowDpi', altPptx: false });
+      const crowdedZh = `（缩到 ${safe} mm 会把泳道名和标签挤到重叠，不能只靠缩窄解决）`;
+      const crowdedEn = ` (shrinking to ${safe} mm would crowd lane names and labels into overlaps, so narrowing alone cannot fix it)`;
+      if (kind === 'pptx' || kind === 'svg') {
+        const leadZh = kind === 'pptx'
+          ? 'PPTX 中文字与线条全矢量清晰，且原图保留原始像素不插值放大，可直接导出用于 PPT 或实验记录。'
+          : 'SVG 中文字与线条全矢量清晰，且原图保留原始像素不插值拉伸，可直接导出。';
+        const leadEn = kind === 'pptx'
+          ? 'PPTX keeps all text and lines as crisp vectors and embeds the gel without upscaling — ready to export for slides or lab notes. '
+          : 'SVG keeps all text and lines as crisp vectors and embeds the gel without upscaling — ready to export directly. ';
+        const tail = safe < 10
+          ? L(`注意原图横向像素较少（当前 ${curW} mm 宽度下折算仅 ${effRound} dpi，最窄 10 mm 下仍不足 300 dpi），若按期刊印刷尺寸投稿建议更换更高分辨率原图。`,
+              `Note that the source has limited horizontal pixels (${effRound} dpi at ${curW} mm; still below 300 dpi at the 10 mm minimum), so use a higher-resolution image for journal print.`)
+          : narrowBlocked
+            ? L(`当前 ${curW} mm 胶宽按印刷尺寸折算原图为 ${effRound} dpi${crowdedZh}；若需期刊 300 dpi 印刷，建议更换更高分辨率原图或减少出图泳道数。`,
+                `At ${curW} mm physical width the gel is ${effRound} dpi${crowdedEn}; for 300 dpi journal print, use a higher-resolution source or fewer lanes.`)
+            : safe < 22
+              ? L(`当前 ${curW} mm 胶宽按印刷尺寸折算原图为 ${effRound} dpi（300 dpi 印刷宽度仅 ${safe} mm，偏窄）；若按期刊 300 dpi 印刷宽度排版可改为 ${safe} mm。`,
+                  `At ${curW} mm physical width the gel is ${effRound} dpi (300 dpi print width is ${safe} mm, quite narrow); use ${safe} mm if sizing for 300 dpi journal print.`)
+              : L(`当前 ${curW} mm 胶宽按印刷尺寸折算原图有效清晰度为 ${effRound} dpi；若按期刊 300 dpi 印刷宽度排版，可一键改为 ${safe} mm。`,
+                  `At the current ${curW} mm width, effective print resolution is ${effRound} dpi; use ${safe} mm if sizing for 300 dpi journal print.`);
+        add('warn', L(leadZh, leadEn) + tail, fixWidth, { code: 'lowDpi', altPptx: false });
       } else {
         const dpiMsg = safe < 10
           ? L(
             `原图横向像素过少（当前 ${curW} mm 宽度下仅 ${effRound} dpi，缩到最窄 10 mm 仍不足 300 dpi）。建议直接改导可编辑 PPTX 或 SVG（文字全矢量清晰、原图不拉伸变糊），或更换更高分辨率原图。`,
             `The source gel has too few horizontal pixels (${effRound} dpi at ${curW} mm; still below 300 dpi even at the 10 mm minimum width). Export an editable PPTX or SVG instead (crisp vector text, no upscaling), or use a higher-resolution source image.`)
-          : safe < 22
+          : narrowBlocked
             ? L(
-              `原图像素偏少，在当前 ${curW} mm 宽度下被拉伸放大至 ${effRound} dpi（低于 300 dpi，并非 ${st.dpi} dpi 导出把图弄糊）。不拉伸宽度仅 ${safe} mm（偏窄）；用于汇报或实验记录建议直接改导可编辑 PPTX / SVG（文字矢量、原图不拉伸）。`,
-              `Source pixels are limited and stretched to ${effRound} dpi at ${curW} mm (below 300 dpi — exporting at ${st.dpi} dpi cannot add missing detail). The non-upscaled width is only ${safe} mm (quite narrow); for slides or lab notes, export an editable PPTX / SVG instead (vector text, no upscaling).`)
-            : L(
-              `原图像素在当前 ${curW} mm 胶宽下被拉伸放大，有效清晰度仅 ${effRound} dpi（低于期刊 300 dpi 要求，并非 ${st.dpi} dpi 导出把图弄糊）。投稿要清晰请缩窄至 ${safe} mm；做 PPT 或实验记录可直接改导可编辑 PPTX / SVG（文字全矢量、原图不拉伸）。`,
-              `At the current ${curW} mm gel width, source pixels are stretched to ${effRound} dpi (below the 300 dpi journal standard — exporting at ${st.dpi} dpi cannot add missing detail). Shrink the gel to ${safe} mm for crisp print, or export an editable PPTX / SVG for slides and lab notes (vector text, no upscaling).`);
+              `原图像素在当前 ${curW} mm 胶宽下被拉伸放大，有效清晰度仅 ${effRound} dpi（低于期刊 300 dpi 要求，并非 ${st.dpi} dpi 导出把图弄糊）${crowdedZh}。建议直接改导可编辑 PPTX / SVG（文字全矢量、原图不拉伸），或更换更高分辨率原图。`,
+              `At the current ${curW} mm gel width, source pixels are stretched to ${effRound} dpi (below the 300 dpi journal standard — exporting at ${st.dpi} dpi cannot add missing detail)${crowdedEn}. Export an editable PPTX / SVG instead (vector text, no upscaling), or use a higher-resolution source image.`)
+            : safe < 22
+              ? L(
+                `原图像素偏少，在当前 ${curW} mm 宽度下被拉伸放大至 ${effRound} dpi（低于 300 dpi，并非 ${st.dpi} dpi 导出把图弄糊）。不拉伸宽度仅 ${safe} mm（偏窄）；用于汇报或实验记录建议直接改导可编辑 PPTX / SVG（文字矢量、原图不拉伸）。`,
+                `Source pixels are limited and stretched to ${effRound} dpi at ${curW} mm (below 300 dpi — exporting at ${st.dpi} dpi cannot add missing detail). The non-upscaled width is only ${safe} mm (quite narrow); for slides or lab notes, export an editable PPTX / SVG instead (vector text, no upscaling).`)
+              : L(
+                `原图像素在当前 ${curW} mm 胶宽下被拉伸放大，有效清晰度仅 ${effRound} dpi（低于期刊 300 dpi 要求，并非 ${st.dpi} dpi 导出把图弄糊）。投稿要清晰请缩窄至 ${safe} mm；做 PPT 或实验记录可直接改导可编辑 PPTX / SVG（文字全矢量、原图不拉伸）。`,
+                `At the current ${curW} mm gel width, source pixels are stretched to ${effRound} dpi (below the 300 dpi journal standard — exporting at ${st.dpi} dpi cannot add missing detail). Shrink the gel to ${safe} mm for crisp print, or export an editable PPTX / SVG for slides and lab notes (vector text, no upscaling).`);
         add('block', dpiMsg, fixWidth, { code: 'lowDpi', altPptx: true });
       }
     }
@@ -1727,7 +1857,6 @@
     if (!App.isColour() && k.sensorFrac > 0.0005) add('warn', L(`相机过曝：裁切区 ${sp}% 像素饱和。建议换一张较短曝光。`, `Camera saturation: ${sp}% of the pixels in the crop are saturated. Consider a shorter exposure.`));
     if (App.isColour()) add('info', L('保留原色：以 8 位 RGB 显示和导出，未应用灰度的色阶、反色或 Gamma。灰度过曝指标不代表各 RGB 通道的饱和情况。', 'Original colour: displayed/exported as 8-bit RGB, without grayscale levels, inversion or gamma. Grayscale saturation does not assess the individual RGB channels.'));
     if (bc > 0.001) add('block', L(`色阶削顶：${bp}% 像素被对比度压平。`, `Contrast clipping: ${bp}% of the pixels are flattened by the contrast setting.`), { label: L('重置对比度', 'Reset contrast'), run: () => App.resetLevels() });
-    const fig = App.buildFigure(false), wmm = fig.w / G.Render.MM;
     // the smallest text actually printed: per-item sizes and shrunk group labels count, not just the base size
     const minPt = Math.round(fig.minPt * 10) / 10;
     if (minPt < 5) add('warn', L(`最小字号 ${minPt} pt 偏小（多数期刊要求 ≥ 5–6 pt）。`, `The smallest text is ${minPt} pt (most journals ask for ≥ 5–6 pt).`), { label: L('全部至少 6 pt', 'Make all text ≥ 6 pt'), run: () => {
@@ -1737,7 +1866,7 @@
         const needed=G.NameText.runs(l).some(r=>r.script)?8.5:6,own=G.NameText.style(l.nameStyle),size=own.pt||st.lanePt||st.fontPt;
         if(size<needed)l.nameStyle={...own,pt:needed};
       });
-      [S.groups, S.conditions, S.arrows, S.labels, S.boxes, S.brackets].forEach(list => (list || []).forEach(o => { if (o.pt) o.pt = up(o.pt); }));
+      [S.groups, S.conditions, S.arrows, S.labels, S.boxes, S.brackets, S.notes].forEach(list => (list || []).forEach(o => { if (o.pt) o.pt = up(o.pt); }));
     } });
     if (st.lineWidthPt < 0.25) add('warn', L(`线宽 ${st.lineWidthPt} pt 太细。`, `Line width ${st.lineWidthPt} pt is too thin.`), { label: L('改为 0.5 pt', 'Use 0.5 pt'), run: () => { st.lineWidthPt = 0.5; } });
     if (wmm > 183) add('warn', L(`成图宽 ${wmm.toFixed(0)} mm，超过双栏宽度（约 180 mm）。`, `The figure is ${wmm.toFixed(0)} mm wide, wider than a double column (about 180 mm).`));
@@ -1775,10 +1904,13 @@
     if (!App.S) return;
     registerMedia(App.S.file && App.S.file.sha256);
     const snap = App.snapshot(), extra = captureExtra();
-    if (App.hist[App.hist.length - 1] !== snap) {
+    const prevRem = (histExtra[histExtra.length - 1]?.removedLadders || []).join(',');
+    const nextRem = (extra?.removedLadders || []).join(',');
+    if (App.hist[App.hist.length - 1] !== snap || prevRem !== nextRem) {
       App.hist.push(snap);
       histExtra.push(extra);
       if (App.hist.length > 100) { App.hist.shift(); histExtra.shift(); }
+      App.commitSeq++;
       App.future = []; futureExtra = [];
     } else if (histExtra.length) {
       histExtra[histExtra.length - 1] = extra;
@@ -1786,6 +1918,18 @@
     savePrefs();
     App.saveDraftSoon();
     App.emit('change');
+  };
+  // Roll back the single most recent commit without putting it on the redo stack (e.g. click 1 of a double-click).
+  App.dropLastCommit = function () {
+    if (App.hist.length < 2) return false;
+    App.hist.pop();
+    if (histExtra.length > 1) histExtra.pop();
+    App.commitSeq = Math.max(0, App.commitSeq - 1);
+    App.S = JSON.parse(App.hist[App.hist.length - 1]);
+    applyExtra(histExtra[histExtra.length - 1] || null);
+    App.saveDraftSoon();
+    App.emit('change');
+    return true;
   };
   // after undo / redo the state is a new object: selections and open editors would point at the old one
   function dropSelection() {
@@ -1797,6 +1941,7 @@
     dropSelection();
     App.future.push(App.hist.pop());
     if (histExtra.length) futureExtra.push(histExtra.pop());
+    App.commitSeq++;
     App.S = JSON.parse(App.hist[App.hist.length - 1]);
     applyExtra(histExtra[histExtra.length - 1] || null);
     App.saveDraftSoon();
@@ -1809,6 +1954,7 @@
     const ex = futureExtra.pop() || null;
     App.hist.push(s);
     if (ex) histExtra.push(ex);
+    App.commitSeq++;
     App.S = JSON.parse(s);
     applyExtra(ex);
     App.saveDraftSoon();
@@ -1845,21 +1991,82 @@
       rotation: S.rotation,
       style: S.style, displayMode: App.isColour() ? 'colour' : 'gray' };
   };
+  // style files arrive from disk: validate their shape before touching any state or the ladder library
+  const tplObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  function templateProblem(t) {
+    if (!tplObj(t) || !t.gelfigTemplate) return 'not';
+    if (t.lanes !== undefined && !Array.isArray(t.lanes)) return 'damaged';
+    if (t.laneNames !== undefined && !Array.isArray(t.laneNames)) return 'damaged';
+    const tl = t.lanes !== undefined ? t.lanes : t.laneNames;
+    if (!tl) return 'damaged';
+    if (t.lanes !== undefined) {
+      for (const l of t.lanes) {
+        if (!tplObj(l)) return 'damaged';
+        if (l.name != null && typeof l.name !== 'string' && typeof l.name !== 'number') return 'damaged';
+        if (l.marker != null && (!tplObj(l.marker) || typeof l.marker.ladderId !== 'string' || !l.marker.ladderId)) return 'damaged';
+        if (l.nameRuns != null && !Array.isArray(l.nameRuns)) return 'damaged';
+        if (l.nameStyle != null && !tplObj(l.nameStyle)) return 'damaged';
+      }
+    } else {
+      for (const n of t.laneNames) if (typeof n !== 'string' && typeof n !== 'number') return 'damaged';
+    }
+    for (const k of ['hidden']) if (t[k] !== undefined && !Array.isArray(t[k])) return 'damaged';
+    for (const k of ['groups', 'conditions', 'arrows', 'labels', 'notes', 'brackets']) {
+      if (t[k] !== undefined && (!Array.isArray(t[k]) || t[k].some(x => !tplObj(x)))) return 'damaged';
+    }
+    if (t.conditions !== undefined) for (const c of t.conditions) if (c.values !== undefined && !Array.isArray(c.values)) return 'damaged';
+    if (t.groups !== undefined) for (const g of t.groups) if (!Number.isFinite(+g.from) || !Number.isFinite(+g.to)) return 'damaged';
+    if (t.ladders !== undefined && (!Array.isArray(t.ladders) || t.ladders.some(d => !tplObj(d) || typeof d.id !== 'string' || !d.id))) return 'damaged';
+    if (t.style !== undefined && !tplObj(t.style)) return 'damaged';
+    // a file that carries neither lanes nor any style/annotation content would only wipe the figure
+    const hasStyle = tplObj(t.style) && Object.keys(t.style).length > 0;
+    if (!tl.length && !hasStyle) return 'damaged';
+    return null;
+  }
+  function templateError(t) {
+    const problem = templateProblem(t);
+    if (!problem) return null;
+    return problem === 'not' ? L('不是 GelFigure 样式文件', 'Not a GelFigure style file')
+      : L('样式文件内容损坏或缺少必要内容，无法套用', 'The style file is damaged or incomplete and cannot be applied');
+  }
+  App.templateError = templateError;
   // facts the UI needs before applying (lane-count mismatch, ladders that cannot be resolved)
   App.checkTemplate = function (t) {
-    if (!t || !t.gelfigTemplate) throw new Error(L('不是 GelFigure 样式文件', 'Not a GelFigure style file'));
-    const tl = t.lanes || t.laneNames || [];
+    const err = templateError(t);
+    if (err) throw new Error(err);
+    const tl = t.lanes !== undefined ? t.lanes : t.laneNames;
     const fig = App.figureLanes().length + App.S.lanes.filter((l, i) => { const r = App.laneRange(); return r && i >= r[0] && i <= r[1] && l.hidden; }).length;
     const defs = new Map((t.ladders || []).map(d => [d.id, d]));
     const missing = (t.lanes || []).filter(l => l.marker && !G.Ladders.get(l.marker.ladderId) && !defs.has(l.marker.ladderId)).map(l => l.marker.ladderId);
-    return { templateLanes: tl.length, figureLanes: fig, missingLadders: [...new Set(missing)] };
+    // Templates apply only inside the current figure range: a style saved with more lanes must not
+    // silently expand a deliberately narrowed crop and bring hidden lanes back into the figure.
+    const range = App.laneRange() || [0, Math.max(0, App.S.lanes.length - 1)];
+    const availableFrom = Math.max(0, range[1] - range[0] + 1);
+    const wantKind = t.gelType === 'protein' || t.gelType === 'dna' ? t.gelType : null;
+    const currentKind = App.gelKind();
+    return {
+      templateLanes: tl.length, figureLanes: fig, missingLadders: [...new Set(missing)],
+      availableLanes: availableFrom,
+      placedLanes: Math.min(tl.length, availableFrom),
+      unplacedLanes: Math.max(0, tl.length - availableFrom),
+      wantGelType: wantKind, currentGelType: currentKind,
+      gelTypeMismatch: !!wantKind && wantKind !== currentKind
+    };
   };
   App.applyTemplate = function (t) {
     const S = App.S;
-    if (!t || !t.gelfigTemplate) throw new Error(L('不是 GelFigure 样式文件', 'Not a GelFigure style file'));
-    const imported = (t.ladders || []).filter(d => G.Ladders.importDef(d)).map(d => d.name);
     const chk = App.checkTemplate(t);
-    if (chk.missingLadders.length) throw new Error(L(`样式里的 Ladder 在本机不存在，且文件中没有它的定义：${chk.missingLadders.join(', ')}。请先在"自定义 Ladder"里添加同名型号。`, `The style uses ladders that are not on this computer and carries no definition for them: ${chk.missingLadders.join(', ')}. Add them under "Custom ladder" first.`));
+    const missingErr = () => new Error(L(`样式里的 Ladder 在本机不存在，且文件中没有它的定义：${chk.missingLadders.join(', ')}。请先在"自定义 Ladder"里添加同名型号。`, `The style uses ladders that are not on this computer and carries no definition for them: ${chk.missingLadders.join(', ')}. Add them under "Custom ladder" first.`));
+    // Validate before importing anything: a style that cannot be applied must leave the library untouched.
+    if (chk.missingLadders.length) throw missingErr();
+    const existed = new Set((t.ladders || []).map(d => d.id).filter(id => G.Ladders.get(id)));
+    const imported = (t.ladders || []).filter(d => G.Ladders.importDef(d)).map(d => d.name);
+    const stillMissing = (t.lanes || []).filter(l => l.marker && !G.Ladders.get(l.marker.ladderId)).map(l => l.marker.ladderId);
+    if (stillMissing.length) {
+      (t.ladders || []).forEach(d => { if (!existed.has(d.id) && G.Ladders.get(d.id)) G.Ladders.removeCustom(d.id); });
+      chk.missingLadders = [...new Set(stillMissing)];
+      throw missingErr();
+    }
     // v1 files stored absolute lanes: treat them as starting at the figure's first lane
     const tl = t.lanes || (t.laneNames || []).map((name, i) => ({ name, hidden: !!(t.hidden || [])[i], marker: null }));
     // a style saved on a protein gel carries kDa markers: switch the gel type before the markers are built
@@ -1869,26 +2076,39 @@
       if (want !== App.gelKind()) switchKind(want);
     }
     let r = App.laneRange() || [0, S.lanes.length - 1];
-    if (tl.length && r[0] + tl.length - 1 !== r[1]) { App.setLaneRange(r[0], Math.min(S.lanes.length - 1, r[0] + tl.length - 1)); r = App.laneRange(); }
-    const abs = k => Math.min(S.lanes.length - 1, r[0] + k);
-    tl.forEach((l,k)=>{const i=abs(k),lane=S.lanes[i];lane.name=l.name||'';lane.hidden=!!l.hidden;
+    // A shorter style narrows the figure to its lane count (disclosed in the confirmation); a longer
+    // style never expands the crop past its current right edge.
+    if (tl.length) { const end = Math.min(r[1], S.lanes.length - 1, r[0] + tl.length - 1); if (end !== r[1]) { App.setLaneRange(r[0], end); r = App.laneRange(); } }
+    // Never fold lanes that have no target onto the last lane: apply only what fits and report the rest.
+    const inRange = r[1] - r[0] + 1;
+    const placedCount = Math.max(0, Math.min(tl.length, inRange));
+    const applied = tl.slice(0, placedCount), unplacedLanes = tl.length - applied.length;
+    const abs = k => Math.max(r[0], Math.min(r[1], r[0] + k));
+    applied.forEach((l,k)=>{const i=abs(k),lane=S.lanes[i];lane.name=l.name||'';lane.hidden=!!l.hidden;
       delete lane.nameRuns;delete lane.nameStyle;delete lane.weight;
       if(WEIGHTS.includes(+l.weight))lane.weight=+l.weight;
       if(Array.isArray(l.nameRuns)&&G.NameText.plain(G.NameText.normalize(l.nameRuns))===lane.name)lane.nameRuns=G.NameText.normalize(l.nameRuns);
       if(l.nameStyle&&Object.keys(G.NameText.style(l.nameStyle)).length)lane.nameStyle=G.NameText.style(l.nameStyle);
     });
-    const mk = tl.map((l, k) => (l.marker ? Object.assign(App.newMarker(abs(k), l.marker.ladderId), { unit: l.marker.unit || App.sizeUnit(), side: l.marker.side || 'auto', ...(WEIGHTS.includes(+l.marker.weight)?{weight:+l.marker.weight}:{}), userAssigned: true, ladderLocked: true, ...(l.marker.color==='red'?{color:'red'}:{}) }) : null)).filter(Boolean);
+    const mk = applied.map((l, k) => (l.marker ? Object.assign(App.newMarker(abs(k), l.marker.ladderId), { unit: l.marker.unit || App.sizeUnit(), side: l.marker.side || 'auto', ...(WEIGHTS.includes(+l.marker.weight)?{weight:+l.marker.weight}:{}), userAssigned: true, ladderLocked: true, ...(l.marker.color==='red'?{color:'red'}:{}) }) : null)).filter(Boolean);
     // Applying a saved marker choice is explicit, just like choosing its lane/model in the UI.
     mk.forEach(m => { delete S.lanes[m.lane].markerExcluded; });
     if (mk.length) S.markers = mk;
     const ptOf = o => ({...(o && +o.pt > 0 ? { pt: +o.pt } : {}), ...(o && WEIGHTS.includes(+o.weight) ? { weight: +o.weight } : {}),...(o?.color==='red'?{color:'red'}:{})});
-    S.groups = (t.groups || []).map(g => Object.assign({ from: abs(g.from), to: abs(g.to), text: g.text || '' }, ptOf(g)));
-    S.conditions = (t.conditions || []).map(c => Object.assign({ name: c.name, values: S.lanes.map((l, i) => (i >= r[0] && i - r[0] < (c.values || []).length ? c.values[i - r[0]] : '')) }, ptOf(c)));
+    const inScope = k => k >= 0 && k < placedCount;
+    // a group must fit completely inside the placed lanes; never clamp its far end onto the last lane
+    const tplGroups = (t.groups || []).filter(g => inScope(g.from) && inScope(g.to));
+    const ignoredGroups = (t.groups || []).length - tplGroups.length;
+    S.groups = tplGroups.map(g => {
+      const a = Math.min(g.from, g.to), b = Math.max(g.from, g.to);
+      return Object.assign({ from: abs(a), to: abs(b), text: g.text || '' }, ptOf(g));
+    });
+    S.conditions = (t.conditions || []).map(c => Object.assign({ name: c.name, values: S.lanes.map((l, i) => (i >= r[0] && i - r[0] < placedCount && i - r[0] < (c.values || []).length ? c.values[i - r[0]] : '')) }, ptOf(c)));
     S.style = normalStyle(t.style);
     if (t.displayMode === 'colour' || t.displayMode === 'gray') App.setDisplayMode(t.displayMode === 'colour' && App.hasColour() ? 'colour' : 'gray');
     App.fixIndices();
     App.matchMarkers(true);
-    if(mk.length)tl.forEach((l,k)=>{
+    if(mk.length)applied.forEach((l,k)=>{
       const m=S.markers.find(m=>m.lane===abs(k));if(!m||!Array.isArray(l.marker?.redBands))return;
       m.bands.forEach(b=>{if(l.marker.redBands.includes(b.bp))b.color='red';});
     });
@@ -1916,7 +2136,7 @@
       return y1 != null && y2 != null ? Object.assign({ y1, y2, text: b.text || '', side: b.side || '' }, ptOf(b)) : null;
     }).filter(Boolean);
     App.commit();
-    return { importedLadders: imported };
+    return { importedLadders: imported, placedLanes: placedCount, unplacedLanes, ignoredGroups, gelTypeChanged: !!chk.gelTypeMismatch };
   };
 
   // ---------- project files (.gelfig: gzip JSON with the source bytes inside) ----------
@@ -1948,6 +2168,8 @@
       source: { name: S.file.name, sha256: S.file.sha256, bytes: b64(App.srcBuffer) },
       ladders: G.Ladders.defsFor(S.markers.map(m => m.ladderId)),
       initial: App.initial, autoRotation: App.autoRotation,
+      projectName: App.projectName || '',
+      detection: App.gelDetection ? { kind: App.gelDetection.kind, confidence: App.gelDetection.confidence || 0, reasons: (App.gelDetection.reasons || []).map(r => Object.assign({}, r)), manual: !!App.gelDetection.manual } : null,
       state: S
     };
   };
@@ -1957,19 +2179,97 @@
   };
   App.openProject = async function (buffer) {
     await G.Ladders.ready;
-    const u = new Uint8Array(buffer, 0, 2);
+    const damaged = L('项目文件内容损坏或格式不完整，无法打开', 'The project file is damaged or incomplete and cannot be opened');
+    const u = buffer.byteLength >= 2 ? new Uint8Array(buffer, 0, 2) : new Uint8Array(0);
     const text = u[0] === 0x1f && u[1] === 0x8b ? await gz(new Blob([buffer]), true) : new TextDecoder().decode(buffer);
-    const P = JSON.parse(text);
-    if (!P.gelfigProject) throw new Error(L('不是 GelFigure 项目文件', 'Not a GelFigure project file'));
-    const raw = unb64(P.source.bytes);
-    const input = { name: P.source.name, buffer: raw, img: await G.TIFF.decodeBuffer(raw, P.source.name), sha256: await App.sha256(raw) };
-    if (P.source.sha256 && input.sha256 !== P.source.sha256) throw new Error(L('项目里的原始图像校验失败（SHA-256 不一致），文件可能已损坏', 'The original image inside the project fails its SHA-256 check; the file may be damaged'));
+    let P;
+    try { P = JSON.parse(text); } catch (e) { throw new Error(damaged); }
+    if (!P || !P.gelfigProject) throw new Error(L('不是 GelFigure 项目文件', 'Not a GelFigure project file'));
+    if (!tplObj(P.source) || typeof P.source.bytes !== 'string' || !P.state) throw new Error(damaged);
+    if (P.source.name !== undefined && P.source.name !== null && typeof P.source.name !== 'string') throw new Error(damaged);
+    if (P.source.sha256 !== undefined && P.source.sha256 !== null && typeof P.source.sha256 !== 'string') throw new Error(damaged);
+    if (P.ladders !== undefined && (!Array.isArray(P.ladders) || P.ladders.some(d => !tplObj(d) || typeof d.id !== 'string' || !d.id))) throw new Error(damaged);
+    let raw;
+    try { raw = unb64(P.source.bytes); } catch (e) { throw new Error(damaged); }
+    let img;
+    try { img = await G.TIFF.decodeBuffer(raw, P.source.name); } catch (e) { throw new Error(damaged); }
+    const dims = { width: img.width, height: img.height };
+    const cleanState = validateProjectState(P.state, dims);
+    if (!cleanState) throw new Error(damaged);
+    const initial = typeof P.initial === 'string' && parseInitialSnapshot(P.initial, dims) ? P.initial : null;
+    const autoRot = P.autoRotation != null && typeof P.autoRotation !== 'boolean' && Number.isFinite(+P.autoRotation) ? +P.autoRotation : null;
+    const input = { name: P.source.name || 'project', buffer: raw, img, sha256: await App.sha256(raw) };
+    const shaErr = L('项目里的原始图像校验失败（SHA-256 不一致），文件可能已损坏', 'The original image inside the project fails its SHA-256 check; the file may be damaged');
+    if (P.source.sha256 && input.sha256 !== P.source.sha256) throw new Error(shaErr);
+    if (cleanState.file.sha256 && cleanState.file.sha256 !== input.sha256) throw new Error(shaErr);
+    cleanState.file.sha256 = input.sha256;
+    const det = P.detection && tplObj(P.detection) && (P.detection.kind === 'dna' || P.detection.kind === 'protein')
+      ? { kind: P.detection.kind, confidence: Number.isFinite(+P.detection.confidence) ? +P.detection.confidence : 0,
+          reasons: Array.isArray(P.detection.reasons) ? P.detection.reasons.filter(r => tplObj(r)) : [], manual: !!P.detection.manual }
+      : null;
     await App.saveDraft();
-    (P.ladders || []).forEach(d => G.Ladders.importDef(d));
-    App.newCachedProject();
-    restore(input, P.state, P.initial, P.autoRotation);
+    const projectName = typeof P.projectName === 'string' ? P.projectName.trim().slice(0, 160) : '';
+    App.withProjectRollback(P.ladders, null, projectName, () => {
+      restore(input, cleanState, initial, autoRot, null, null, det);
+    }, damaged);
   };
-  function restore(input, state, initial, autoRotation, exposures = null, expIdx = null) {
+  // Lean structural validator: catches genuinely corrupt/truncated projects while preserving legacy
+  // fields (e.g. boolean style.fontWeight, band y == null, empty optional strings, out-of-range
+  // indices healed by fixIndices()) and forward-compatible unknown fields from newer versions.
+  function validateProjectState(st, rawDims) {
+    if (!tplObj(st) || !Array.isArray(st.lanes) || !tplObj(st.file) || !tplObj(st.style) || !tplObj(st.levels) || !tplObj(st.crop)) return null;
+    const num = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(+v);
+    const orientIds = (E.orientList ? E.orientList() : []).map(o => o.id);
+    if (st.orient != null && (typeof st.orient !== 'string' || !orientIds.includes(st.orient))) return null;
+    const lv = st.levels, c = st.crop;
+    if (![lv.black, lv.white, lv.gamma].every(num) || +lv.gamma <= 0) return null;
+    if (![c.x, c.y, c.w, c.h].every(num) || +c.w <= 0 || +c.h <= 0) return null;
+    if (rawDims && num(rawDims.width) && num(rawDims.height)) {
+      const swap = E.orientSwap ? E.orientSwap(st.orient || '') : false;
+      const W = swap ? +rawDims.height : +rawDims.width, H = swap ? +rawDims.width : +rawDims.height;
+      if (!(W > 0 && H > 0) || +c.x < -1 || +c.y < -1 || +c.x + +c.w > W + 1 || +c.y + +c.h > H + 1) return null;
+    }
+    if (st.lanes.some(l => !tplObj(l) || !num(l.x))) return null;
+    if (st.markers != null && (!Array.isArray(st.markers) || st.markers.some(m => !tplObj(m) || !num(m.lane) || !Number.isInteger(+m.lane) || typeof m.ladderId !== 'string' || !m.ladderId || (m.bands != null && (!Array.isArray(m.bands) || m.bands.some(b => !tplObj(b) || !num(b.bp) || (b.y != null && !num(b.y)))))))) return null;
+    for (const k of ['groups', 'conditions', 'arrows', 'boxes', 'brackets', 'labels', 'notes']) {
+      if (st[k] != null && (!Array.isArray(st[k]) || st[k].some(x => !tplObj(x)))) return null;
+    }
+    if (st.conditions && st.conditions.some(cond => !Array.isArray(cond.values))) return null;
+    if (st.boxes && st.boxes.some(b => !num(b.x) || !num(b.y) || !num(b.w) || !num(b.h) || +b.w <= 0 || +b.h <= 0)) return null;
+    if (st.displayMode != null && st.displayMode !== 'colour' && st.displayMode !== 'gray') return null;
+    if (st.gelType != null && st.gelType !== 'dna' && st.gelType !== 'protein') return null;
+    const out = Object.assign({}, st);
+    for (const k of ['markers', 'groups', 'conditions', 'arrows', 'boxes', 'brackets', 'labels', 'notes']) {
+      if (out[k] == null) out[k] = [];
+    }
+    return out;
+  }
+  function parseInitialSnapshot(initial, rawDims) {
+    if (typeof initial !== 'string' || !initial) return null;
+    try { return validateProjectState(JSON.parse(initial), rawDims); } catch (_) { return null; }
+  }
+  App.validateProjectState = validateProjectState;
+  App.normalizeProjectState = validateProjectState;
+  App.parseInitialSnapshot = parseInitialSnapshot;
+  // Shared import-and-rollback helper used by both openProject() and library.js restoreHistory().
+  App.withProjectRollback = function (ladders, projectId, projectName, fn, errorMessage) {
+    const prevProject = { id: App.projectId, name: App.projectName, cached: App.cachedSnapshot, status: App.cacheStatus, error: App.cacheError };
+    const list = Array.isArray(ladders) ? ladders : [];
+    const existed = new Set(list.map(d => d && d.id).filter(id => id && G.Ladders.get(id)));
+    list.forEach(d => G.Ladders.importDef(d));
+    const added = list.filter(d => d && d.id && !existed.has(d.id) && G.Ladders.get(d.id)).map(d => d.id);
+    App.newCachedProject(projectId, projectName);
+    try { return fn(); }
+    catch (e) {
+      console.error(e);
+      added.forEach(id => G.Ladders.removeCustom(id));
+      App.projectId = prevProject.id; App.projectName = prevProject.name; App.cachedSnapshot = prevProject.cached;
+      App.cacheStatus = prevProject.status; App.cacheError = prevProject.error;
+      G.dispatchEvent(new Event('gelfigure-cache'));
+      throw new Error(errorMessage || e.message);
+    }
+  };
+  function restore(input, state, initial, autoRotation, exposures = null, expIdx = null, detection = null) {
     resetSessionMedia();
     // the saved orientation belongs to the stored coordinates: apply it before the state is installed.
     // Projects written before orientation existed carry no field and mean "as decoded".
@@ -1983,13 +2283,16 @@
     App.S.style = normalStyle(App.S.style);
     // Old projects were displayed in grayscale; reopening must not silently change their appearance.
     App.S.displayMode = App.S.displayMode === 'colour' && App.hasColour() ? 'colour' : 'gray';
-    ['boxes', 'brackets', 'labels', 'notes'].forEach(k => { if (!Array.isArray(App.S[k])) App.S[k] = []; });   // older projects
+    ['markers', 'groups', 'conditions', 'arrows', 'boxes', 'brackets', 'labels', 'notes'].forEach(k => { if (!Array.isArray(App.S[k])) App.S[k] = []; });
+    App.fixIndices();
     // projects made before protein mode existed carry no gelType: take it from the marker ladder
     if (App.S.gelType !== 'dna' && App.S.gelType !== 'protein') {
       const l = (App.S.markers[0] || {}).ladderId && G.Ladders.get(App.S.markers[0].ladderId);
       App.S.gelType = l && G.Ladders.kindOf(l) === 'protein' ? 'protein' : 'dna';
     }
-    App.gelDetection = { kind: App.S.gelType, confidence: 1, reasons: [], manual: true };
+    App.gelDetection = detection && detection.kind === App.S.gelType
+      ? { kind: detection.kind, confidence: detection.confidence, reasons: detection.reasons, manual: detection.manual }
+      : { kind: App.S.gelType, confidence: 1, reasons: [], manual: true };
     App._colorStats = input.img.colorStats || null;
     if (App.S.markers.some(m => /^(bp|kb|auto|bp-inline|kb-inline)$/.test(m.unit)) && G.Ladders.kindOf(G.Ladders.get(App.S.markers[0].ladderId)) === 'protein')
       App.S.markers.forEach(m => { m.unit = 'kDa'; });
@@ -1998,9 +2301,9 @@
     App.S.markers.forEach(m => { if (!units.includes(m.unit)) m.unit = App.sizeUnit(); });
     App.loadWarnings = input.img.warnings || [];
     App.initial = initial || App.snapshot();
-    App.autoRotation = autoRotation != null ? autoRotation : state.autoRotation ?? state.rotation;
+    App.autoRotation = autoRotation != null ? +autoRotation : (App.S.autoRotation != null ? +App.S.autoRotation : (App.S.rotation != null ? +App.S.rotation : 0));
     registerMedia(App.S.file && App.S.file.sha256);
-    App.hist = [App.snapshot()]; App.future = [];
+    App.hist = [App.snapshot()]; App.future = []; App.commitSeq++;
     histExtra = [captureExtra()]; futureExtra = [];
     App.ensureRot();
     App.emit('loaded');
@@ -2138,7 +2441,10 @@
       ...(WEIGHTS.includes(+c.weight) && +c.weight !== 400 ? { weight: +c.weight } : {}),
       ...(c.color === 'red' ? { color: 'red' } : {})
     }));
-    const markers = (st.markers || []).map(m => ({
+    // Only markers on lanes that are actually in the figure travel with the annotations: a hidden
+    // or out-of-crop marker lane must never map to relLane -1 and overwrite another lane's model.
+    const visible = new Set(indices);
+    const markers = (st.markers || []).filter(m => m && visible.has(m.lane)).map(m => ({
       relLane: indices.indexOf(m.lane),
       ladderId: m.ladderId,
       unit: m.unit,
@@ -2146,18 +2452,28 @@
       ...(WEIGHTS.includes(+m.weight) && +m.weight !== 400 ? { weight: +m.weight } : {}),
       ...(m.color === 'red' ? { color: 'red' } : {})
     }));
-    const ladders = Array.isArray(extraLadders) && extraLadders.length
-      ? extraLadders
-      : G.Ladders.defsFor((st.markers || []).map(m => m.ladderId));
+    const markerIds = [...new Set(markers.map(m => m.ladderId).filter(Boolean))];
+    const extraById = new Map((Array.isArray(extraLadders) ? extraLadders : []).filter(d => d && typeof d === 'object' && d.id).map(d => [d.id, d]));
+    const ladders = extraById.size
+      ? markerIds.map(id => extraById.get(id)).filter(Boolean)
+      : G.Ladders.defsFor(markerIds);
     const pixelAnnos = {
       arrows: (st.arrows || []).length,
       boxes: (st.boxes || []).length,
       brackets: (st.brackets || []).length,
       notes: (st.notes || []).length
     };
+    // side text is anchored to the gel edges (not to pixels), so it travels like names and groups
+    const labels = (st.labels || []).map(t => ({
+      text: String(t.text || ''), pos: t.pos === 'right' ? 'right' : t.pos === 'below' ? 'below' : 'left',
+      at: atOf(t.at), angle: angleOf(t.angle),
+      ...(+t.pt > 0 ? { pt: +t.pt } : {}),
+      ...(WEIGHTS.includes(+t.weight) && +t.weight !== 400 ? { weight: +t.weight } : {}),
+      ...(t.color === 'red' ? { color: 'red' } : {})
+    }));
     return {
       gelType: st.gelType === 'protein' ? 'protein' : 'dna',
-      lanes, groups, conditions, markers, ladders,
+      lanes, groups, conditions, markers, ladders, labels,
       style: normalStyle(st.style),
       pixelAnnos
     };
@@ -2176,44 +2492,40 @@
     const validUnits = kind === 'protein' ? ['kDa', 'kDa-inline', 'none'] : ['bp', 'kb', 'auto', 'bp-inline', 'kb-inline', 'none'];
     const ladDefs = new Map((payload.ladders || []).filter(Boolean).map(d => [d.id, d]));
     const compatMarkers = (payload.markers || []).filter(m => {
-      const lad = G.Ladders.get(m.ladderId) || ladDefs.get(m.ladderId);
+      const lad = G.Ladders.get(m.ladderId);
       return lad && G.Ladders.kindOf(lad) === kind;
     });
-    const ensureCompatLadder = id => {
-      if (!G.Ladders.get(id) && ladDefs.has(id)) G.Ladders.importDef(ladDefs.get(id));
-    };
+    // Reuse only applies ladder models that still exist in the library: a custom Marker deleted by
+    // the user must stay deleted (never silently resurrected by reusing an old history entry).
+    const missingMarkerNames = [...new Set((payload.markers || []).filter(m => !G.Ladders.get(m.ladderId))
+      .map(m => (ladDefs.get(m.ladderId) || {}).name || m.ladderId))];
     let markerApplied = false;
-    if (compatMarkers.length) {
-      if (S.markers.length) {
-        S.markers.forEach((m, idx) => {
-          const cm = compatMarkers[Math.min(idx, compatMarkers.length - 1)];
-          ensureCompatLadder(cm.ladderId);
-          m.ladderId = cm.ladderId;
-          if (validUnits.includes(cm.unit)) m.unit = cm.unit;
-          m.side = cm.side || 'auto';
-          if (cm.weight) m.weight = cm.weight; else delete m.weight;
-          if (cm.color === 'red') m.color = 'red'; else delete m.color;
-          m.bands = [];
-        });
-        App.matchMarkers(true);
-        markerApplied = true;
-      } else {
-        const added = compatMarkers.filter(cm => cm.relLane >= 0 && cm.relLane < targets.length).map(cm => {
-          ensureCompatLadder(cm.ladderId);
-          const mk = App.newMarker(targets[cm.relLane], cm.ladderId);
-          if (validUnits.includes(cm.unit)) mk.unit = cm.unit;
-          mk.side = cm.side || 'auto';
-          if (cm.weight) mk.weight = cm.weight;
-          if (cm.color === 'red') mk.color = 'red';
-          mk.userAssigned = true; mk.ladderLocked = true;
-          return mk;
-        });
-        if (added.length) {
-          S.markers = added;
-          App.matchMarkers(true);
-          markerApplied = true;
+    const validCm = compatMarkers.filter(cm => cm.relLane >= 0 && cm.relLane < targets.length && S.lanes[targets[cm.relLane]]);
+    if (validCm.length) {
+      // Replace unconfirmed auto-detected markers on other lanes so reused marker count/placement
+      // matches the source layout instead of leaving a stale auto marker on a sample lane.
+      const destSet = new Set(validCm.map(cm => targets[cm.relLane]));
+      S.markers = S.markers.filter(m => destSet.has(m.lane) || m.userAssigned || m.ladderLocked);
+      const byLane = new Map(S.markers.map(m => [m.lane, m]));
+      validCm.forEach(cm => {
+        const lane = targets[cm.relLane];
+        let mk = byLane.get(lane);
+        if (!mk) {
+          mk = App.newMarker(lane, cm.ladderId);
+          S.markers.push(mk); byLane.set(lane, mk);
+        } else {
+          mk.ladderId = cm.ladderId;
+          mk.bands = [];
         }
-      }
+        mk.userAssigned = true; mk.ladderLocked = true;
+        mk.unit = validUnits.includes(cm.unit) ? cm.unit : App.sizeUnit();
+        mk.side = cm.side || 'auto';
+        if (cm.weight) mk.weight = cm.weight; else delete mk.weight;
+        if (cm.color === 'red') mk.color = 'red'; else delete mk.color;
+        delete S.lanes[lane].markerExcluded;
+      });
+      App.matchMarkers(true);
+      markerApplied = true;
     }
     const curMarkers = new Set(S.markers.map(m => m.lane));
     let appliedNames = 0;
@@ -2237,9 +2549,11 @@
       if (src.nameStyle && Object.keys(src.nameStyle).length) lane.nameStyle = G.NameText.style(src.nameStyle);
       if (lane.name.trim()) appliedNames++;
     }
-    S.groups = (payload.groups || []).filter(g => g.fromRel >= 0 && g.fromRel < targets.length).map(g => ({
-      from: targets[g.fromRel],
-      to: targets[Math.min(g.toRel, targets.length - 1)],
+    const reuseGroups = (payload.groups || []).filter(g => g.fromRel >= 0 && g.fromRel < targets.length && g.toRel >= 0 && g.toRel < targets.length);
+    const ignoredGroups = (payload.groups || []).length - reuseGroups.length;
+    S.groups = reuseGroups.map(g => ({
+      from: targets[Math.min(g.fromRel, g.toRel)],
+      to: targets[Math.max(g.fromRel, g.toRel)],
       text: g.text || '',
       ...(g.pt ? { pt: g.pt } : {}),
       ...(g.weight ? { weight: g.weight } : {}),
@@ -2255,6 +2569,13 @@
         ...(c.color === 'red' ? { color: 'red' } : {})
       };
     });
+    if (Array.isArray(payload.labels)) {
+      S.labels = payload.labels.map(t => ({
+        text: t.text || '', pos: t.pos === 'right' ? 'right' : t.pos === 'below' ? 'below' : 'left',
+        ...(t.at != null ? { at: t.at } : {}), ...(t.angle != null ? { angle: t.angle } : {}),
+        ...(t.pt ? { pt: t.pt } : {}), ...(t.weight ? { weight: t.weight } : {}), ...(t.color === 'red' ? { color: 'red' } : {})
+      }));
+    }
     App.fixIndices();
     const p = payload.pixelAnnos || {};
     const skipped = [];
@@ -2267,8 +2588,11 @@
       srcLanes: payload.lanes.length,
       dstLanes: targets.length,
       groups: S.groups.length,
+      ignoredGroups,
       conditions: S.conditions.length,
+      labels: S.labels.length,
       markerApplied,
+      missingMarkerNames,
       skippedPixelAnnos: skipped
     };
   };
@@ -2383,8 +2707,10 @@
   };
 
   /* ---------- custom ladder deletion & graceful fallback ---------- */
-  App.purgeDeletedLadder = function (id) {
+  App.purgeDeletedLadder = function (id, wasFavorite, removedDef) {
     if (!id) return { replacedCount: 0, lanes: [] };
+    deletedLadderDefs.set(id, { def: removedDef || null, fav: !!wasFavorite });
+    sessionRemovedLadders.add(id);
     const p = prefs();
     if (p.ladderId === id) {
       delete p.ladderId;
@@ -2396,7 +2722,10 @@
     }
     if (!App.S || !Array.isArray(App.S.markers)) return { replacedCount: 0, lanes: [] };
     const affected = App.S.markers.filter(m => m.ladderId === id);
-    if (!affected.length) return { replacedCount: 0, lanes: [] };
+    if (!affected.length) {
+      App.commit();
+      return { replacedCount: 0, lanes: [] };
+    }
     const kind = App.gelKind();
     const fallbackId = (G.Ladders.favoritesOf(kind).find(l => l.id !== id) || {}).id || App.defaultLadder(kind);
     const fallbackLad = G.Ladders.get(fallbackId);
@@ -2406,7 +2735,6 @@
     });
     App.matchMarkers(true, affected);
     affected.forEach(m => { if (m.bands.length) App.thinMarkerLabels(m, true); });
-    pendingRemovedLadders.push(id);
     App.commit();
     return {
       replacedCount: affected.length,

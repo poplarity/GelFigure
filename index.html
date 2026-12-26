@@ -19,35 +19,35 @@
   <button class="cache-status d-only" id="cacheStatus" data-en="Recent projects">历史项目</button>
   <div class="coach" id="coach"><span class="coach-dot"></span><span id="coachText" data-en="Drop a gel image into the window to start">把胶图拖进窗口即可开始</span></div>
   <div class="topbar-right">
-    <button class="icon-btn" id="btnUndo" title="撤销 (Ctrl+Z)" data-en-title="Undo (Ctrl+Z)">↺</button>
-    <button class="icon-btn" id="btnRedo" title="重做 (Ctrl+Shift+Z)" data-en-title="Redo (Ctrl+Shift+Z)">↻</button>
-    <button class="icon-btn m-only" id="btnMore" title="更多" data-en-title="More" aria-label="更多">⋯</button>
+    <button class="icon-btn" id="btnUndo" title="撤销 (Ctrl+Z)" data-en-title="Undo (Ctrl+Z)" aria-label="撤销" data-en-aria="Undo">↺</button>
+    <button class="icon-btn" id="btnRedo" title="重做 (Ctrl+Shift+Z)" data-en-title="Redo (Ctrl+Shift+Z)" aria-label="重做" data-en-aria="Redo">↻</button>
+    <button class="icon-btn m-only" id="btnMore" title="更多" data-en-title="More" aria-label="更多" data-en-aria="More">⋯</button>
     <div class="menu-wrap">
       <button class="btn ghost" id="btnTplMenu" data-en="File ▾">文件 ▾</button>
       <div class="menu hidden" id="tplMenu">
-        <label><span data-en="Open image…">打开图片…</span><small data-en="Select several exposures of one gel to pick the best automatically">可一次选多张同一块胶的不同曝光，自动挑最佳</small><input type="file" id="fileInput3" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden></label>
-        <label id="menuReplaceKeep" class="hidden"><span data-en="Replace image (keep labels)…">保留标注，更换底图…</span><small data-en="Same size adds as contrast exposure; new gel re-detects lanes &amp; keeps labels">同尺寸并入曝光切换；新胶自动分道并套用当前名称与分组</small><input type="file" id="replaceImgInput" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden></label>
-        <label><span data-en="Open project…">打开项目…</span><small data-en=".gelfig project file (original image and all annotations)">.gelfig 项目文件（含原图和全部标注）</small><input type="file" id="projInput" accept=".gelfig,.json" hidden></label>
+        <label role="menuitem" tabindex="0"><span data-en="Open image…">打开图片…</span><small data-en="Select several exposures of one gel to pick the best automatically">可一次选多张同一块胶的不同曝光，自动挑最佳</small><input type="file" id="fileInput3" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden></label>
+        <label id="menuReplaceKeep" class="hidden" role="menuitem" tabindex="0"><span data-en="Replace image (keep labels)…">保留标注，更换底图…</span><small data-en="Same size adds as contrast exposure; new gel re-detects lanes &amp; keeps labels">同尺寸并入曝光切换；新胶自动分道并套用当前名称与分组</small><input type="file" id="replaceImgInput" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden></label>
+        <label role="menuitem" tabindex="0"><span data-en="Open project…">打开项目…</span><small data-en=".gelfig project file (original image and all annotations)">.gelfig 项目文件（含原图和全部标注）</small><input type="file" id="projInput" accept=".gelfig,.json" hidden></label>
         <button id="btnHistory" data-en="Recent projects…">历史项目…</button>
         <button id="btnUpdates"><span data-en="Release history…">更新日志…</span><small data-app-version></small></button>
         <button id="btnSaveProj"><span data-en="Save project…">保存项目…</span><small data-en="Original image + every setting and annotation; continue on any computer">原图 + 全部参数和标注，可在任何电脑接着做</small></button>
         <div class="menu-sep"></div>
         <button id="btnSaveTpl"><span data-en="Save style…">保存样式…</span><small data-en="Names, markers, groups &amp; layout only (no image); use Save project to keep the image">仅保存泳道名、Marker、分组和版式（不含原图）；完整保存请用上方“保存项目”</small></button>
-        <label><span data-en="Apply style…">载入样式…</span><input type="file" id="tplInput" accept=".json" hidden></label>
+        <label role="menuitem" tabindex="0"><span data-en="Apply style…">载入样式…</span><input type="file" id="tplInput" accept=".json" hidden></label>
         <div class="menu-sep"></div>
         <button id="btnPresetMenu"><span data-en="Lab presets (default markers &amp; style)…">实验室预设（常用 Marker 与默认风格）…</span><small data-en="Saved in this browser and applied automatically to every new gel">缓存在本机浏览器，每次导入胶图自动套用</small></button>
         <div class="menu-sep"></div>
         <button id="btnResetAll" class="danger" data-en="Reset everything (back to import)">重置整图（回到刚导入时）</button>
       </div>
     </div>
-    <button class="icon-btn community-entry d-only" id="btnCommunity" title="反馈、赞助与 GitHub Star" data-en-title="Feedback, support and GitHub Star" aria-label="反馈与支持"><span aria-hidden="true">♡</span><span class="community-label" data-en="Feedback / support">反馈 / 支持</span></button>
-    <button class="icon-btn" id="btnHelp" title="使用说明" data-en-title="Help">?</button>
+    <button class="icon-btn community-entry d-only" id="btnCommunity" title="反馈、赞助与 GitHub Star" data-en-title="Feedback, support and GitHub Star" aria-label="反馈与支持" data-en-aria="Feedback and support"><span aria-hidden="true">♡</span><span class="community-label" data-en="Feedback / support">反馈 / 支持</span></button>
+    <button class="icon-btn" id="btnHelp" title="使用说明" data-en-title="Help" aria-label="使用说明" data-en-aria="Help">?</button>
     <button class="icon-btn lang-btn" id="btnLang">EN</button>
     <span class="divider"></span>
     <select id="dpiTop" title="导出分辨率" data-en-title="Export resolution"><option value="300">300 dpi</option><option value="600" selected>600 dpi</option><option value="1200">1200 dpi</option></select>
     <div class="menu-wrap">
       <div class="split">
-        <button class="btn primary" id="btnPNG" data-en="Export PNG">导出 PNG</button><button class="btn primary caret" id="btnExportMenu" title="更多导出格式" data-en-title="More export formats">▾</button>
+        <button class="btn primary" id="btnPNG" data-en="Export PNG">导出 PNG</button><button class="btn primary caret" id="btnExportMenu" title="更多导出格式" data-en-title="More export formats" aria-label="更多导出格式" data-en-aria="More export formats">▾</button>
       </div>
       <div class="menu hidden right" id="exportMenu">
         <button id="btnPPTX"><span data-en="PowerPoint (editable .pptx)">PowerPoint（可编辑 .pptx）</span><small data-en="Finished layout; editable text/shapes and crop (uncropped pixels included)">保留成图排版；文字图形可编辑、可重新裁切（含全图数据）</small></button>
@@ -75,7 +75,7 @@
       <h2 class="m-only" data-en="Choose a gel image">选择一张胶图</h2>
       <p class="d-only" data-en-html="<b>DNA / agarose and protein (SDS-PAGE) gels</b> — TIFF, PNG or JPG. Straightening, cropping, lanes and marker sizes are automatic."><b>DNA / 琼脂糖胶和蛋白胶（SDS-PAGE）</b>，支持 TIFF / PNG / JPG，导入自动转正、分道、标 Marker。</p>
       <p class="m-only" data-en-html="<b>DNA and protein (SDS-PAGE) gels</b> — TIFF, PNG or JPG. Straightening, lanes and markers are automatic."><b>DNA 和蛋白胶（SDS-PAGE）</b>，支持从相册或相机导入，自动转正、分道、标 Marker。</p>
-      <label class="btn primary big"><span data-en="Choose file">选择文件</span><input type="file" id="fileInput2" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,.gelfig,image/*" multiple hidden></label>
+      <label class="btn primary big" role="button" tabindex="0"><span data-en="Choose file">选择文件</span><input type="file" id="fileInput2" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,.gelfig,image/*" multiple hidden></label>
       <button class="btn big" id="btnDemo" data-en="Try the example">看看示例</button>
       <button class="btn big" id="btnHistoryStart" data-en="Open a recent project">打开历史项目</button>
       <div id="presetCard" class="preset-card"></div>
@@ -110,7 +110,7 @@
           <div class="image-auto-row"><button class="btn sm" id="btnDeskew" data-en="Auto straighten">自动转正</button><span class="hint" id="imageAngleState"></span></div>
           <details class="image-more" id="rotationFine"><summary data-en="Fine-tune angle…">微调角度…</summary>
             <div class="field"><label><span data-en="Angle">角度</span> <b id="rotV"></b> <span class="h3-note" id="rotAuto"></span></label>
-              <div class="inline nowrap"><button class="btn sm ghost step-btn" id="rotMinus" title="−0.5°">−</button><input type="range" id="rot" min="-45" max="45" step="0.1" value="0" aria-label="Rotation angle"><button class="btn sm ghost step-btn" id="rotPlus" title="+0.5°">+</button><input type="number" id="rotNum" step="0.1" min="-45" max="45" class="num" style="width:58px" aria-label="Rotation degrees"></div>
+              <div class="inline nowrap"><button class="btn sm ghost step-btn" id="rotMinus" title="−0.5°">−</button><input type="range" id="rot" min="-45" max="45" step="0.1" value="0" aria-label="旋转角度" data-en-aria="Rotation angle"><button class="btn sm ghost step-btn" id="rotPlus" title="+0.5°">+</button><input type="number" id="rotNum" step="0.1" min="-45" max="45" class="num" style="width:58px" aria-label="旋转角度（度）" data-en-aria="Rotation degrees"></div>
               <div class="inline mt"><button class="btn sm ghost" id="btnResetRot" data-en="Restore auto angle">恢复自动角度</button><label class="switch"><input type="checkbox" id="showGrid"><span data-en="Reference grid">参考网格</span></label></div>
             </div>
             <p class="hint" data-en="90° turns re-detect lanes and retain names in order. Fine rotation and mirrors carry annotations with the gel.">90° 旋转会重新识别泳道并按顺序保留名称；角度微调和镜像会让标注随胶图移动。</p>
@@ -126,11 +126,11 @@
           <button class="btn sm" id="btnAutoLv" data-en="Auto contrast for this crop">按当前范围自动调整</button>
           <div class="clipline" id="clipLine"></div>
           <details class="image-more" id="contrastManual"><summary data-en="Manual contrast…">手动调节…</summary>
-            <div class="field"><label><span data-en="Black point">暗部（黑点）</span> <b id="lvBlackV"></b></label><input type="range" id="lvBlack" min="0" max="1000" aria-label="Black point"></div>
-            <div class="field"><label><span data-en="White point">亮部（白点）</span> <b id="lvWhiteV"></b></label><input type="range" id="lvWhite" min="0" max="1000" aria-label="White point"></div>
+            <div class="field"><label><span data-en="Black point">暗部（黑点）</span> <b id="lvBlackV"></b></label><input type="range" id="lvBlack" min="0" max="1000" aria-label="暗部（黑点）" data-en-aria="Black point"></div>
+            <div class="field"><label><span data-en="White point">亮部（白点）</span> <b id="lvWhiteV"></b></label><input type="range" id="lvWhite" min="0" max="1000" aria-label="亮部（白点）" data-en-aria="White point"></div>
             <canvas id="histo" height="40"></canvas>
             <div class="field inline"><button class="btn sm" id="btnResetLv" data-en="Restore import contrast">恢复导入时对比度</button><label class="switch"><input type="checkbox" id="showSat"><span data-en="Highlight saturation">标红过曝像素</span></label></div>
-            <details class="adv" id="gammaControls"><summary data-en="Gamma · nonlinear (state in legend)">Gamma · 非线性（需在图注说明）</summary><div class="field inline"><label class="switch"><input type="checkbox" id="gammaUnlock"><span data-en="Unlock">解锁</span></label><input type="number" id="gamma" min="0.2" max="5" step="0.05" value="1" class="num" disabled></div></details>
+            <details class="adv" id="gammaControls"><summary data-en="Gamma · nonlinear (state in legend)">Gamma · 非线性（需在图注说明）</summary><div class="field inline"><label class="switch"><input type="checkbox" id="gammaUnlock"><span data-en="Unlock">解锁</span></label><input type="number" id="gamma" min="0.2" max="5" step="0.05" value="1" class="num" disabled aria-label="Gamma" data-en-aria="Gamma"></div></details>
           </details>
         </div>
         <p class="hint storage-note hidden" data-en="Browser storage is unavailable. Editing and export still work; save a project before closing.">浏览器缓存不可用；仍可编辑和导出，关闭前请保存项目。</p>
@@ -253,7 +253,7 @@
     <section class="pane-col" id="rawCol">
       <div class="col-head">
         <span class="col-title" data-en="Raw image">原图</span>
-        <span class="col-sub" data-en="Red box = figure area · blue = lanes · yellow = marker bands">红框 = 出图范围 · 蓝线 = 泳道 · 黄线 = Marker 条带</span>
+        <span class="col-sub" title="红框 = 出图范围 · 蓝线 = 泳道 · 黄线 = Marker 条带" data-en-title="Red box = figure area · blue = lanes · yellow = marker bands" data-en="Red box = figure area · blue = lanes · yellow = marker bands">红框 = 出图范围 · 蓝线 = 泳道 · 黄线 = Marker 条带</span>
         <span class="flex"></span>
         <button class="btn sm ghost" id="fitFull" title="显示整张图" data-en-title="Show the whole image" data-en="Full">全图</button>
         <button class="btn sm ghost" id="fitCrop" title="放大到出图范围" data-en-title="Zoom to the figure area" data-en="Crop">范围</button>
@@ -280,7 +280,7 @@
         <button class="btn sm ghost m-only" id="btnFigZoom">放大</button>
         <span class="zoomlabel" id="figSize"></span>
       </div>
-      <div id="figureTools" class="figure-tools hidden" role="toolbar" aria-label="成图编辑" data-en-title="Figure editing">
+      <div id="figureTools" class="figure-tools hidden" role="toolbar" aria-label="成图编辑" data-en-aria="Figure editing">
         <button class="btn sm" id="btnEditNames" data-en="Edit names">填写泳道名</button><button class="btn sm ghost" id="btnBulkNames" data-en="Paste names">批量粘贴</button>
         <details id="reuseRecentMenu" class="figure-text-menu">
           <summary><span data-en="Reuse recent">沿用最近项目</span></summary>
@@ -321,8 +321,8 @@
             <label for="labelAngle" data-en="Lane-name rotation">泳道名称旋转角度</label>
             <select id="labelAngle" aria-describedby="angleNote"><option value="auto" data-en="Auto (default)">自动（默认）</option><option value="0" data-en="0° · horizontal">0° · 水平</option><option value="30">30°</option><option value="45">45°</option><option value="60">60°</option><option value="90" data-en="90° · vertical">90° · 竖直</option><option value="custom" data-en="Custom">自定义</option></select>
             <div class="angle-adjust">
-              <input type="range" id="laneAngleSlider" min="0" max="90" step="1" value="0" aria-label="泳道名角度" data-en-title="Lane-name angle" title="泳道名角度">
-              <label class="inline-label"><input type="number" id="laneAngleNumber" class="num" min="0" max="90" step="1" value="0" aria-label="泳道名角度" data-en-title="Lane-name angle" title="泳道名角度">°</label>
+              <input type="range" id="laneAngleSlider" min="0" max="90" step="1" value="0" aria-label="泳道名角度" data-en-aria="Lane-name angle" data-en-title="Lane-name angle" title="泳道名角度">
+              <label class="inline-label"><input type="number" id="laneAngleNumber" class="num" min="0" max="90" step="1" value="0" aria-label="泳道名角度" data-en-aria="Lane-name angle" data-en-title="Lane-name angle" title="泳道名角度">°</label>
             </div>
             <span class="h3-note" id="angleInfo" aria-live="polite"></span>
             <p class="hint" id="angleNote" data-en="Auto keeps the existing spacing rule. Drag or type to set 0–90° for all lane names; select Auto to restore automatic layout.">自动沿用现有排版规则。拖动或输入可设置所有泳道名的 0–90° 角度；选回“自动”即可恢复自动排版。</p>
@@ -346,7 +346,7 @@
 </div>
 
 <!-- phone: bottom navigation (style.css shows it only in the phone layout) -->
-<nav id="mNav" aria-label="视图" data-en-title="Views">
+<nav id="mNav" aria-label="视图" data-en-aria="Views">
   <button data-view="raw"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.5 9h3M7.5 12.5h3M7.5 16h3M14 11h3M14 14.5h3"/></svg><span data-en="Image">原图</span></button>
   <button data-view="fig"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5v15M4 8h2M4 12h2M4 16h2"/><rect x="8.5" y="4.5" width="12" height="15" rx="1.8"/><path d="M11.5 12h6"/></svg><span data-en="Figure">成图</span></button>
   <button data-view="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span data-en="Settings">设置</span></button>
@@ -354,10 +354,10 @@
 </nav>
 
 <!-- phone sheets: export, more, and the exported file itself -->
-<div id="exportSheet" class="sheet-wrap hidden" role="dialog" aria-modal="true">
+<div id="exportSheet" class="sheet-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="exportSheetTitle">
   <div class="sheet">
     <div class="sheet-grip"></div>
-    <div class="sheet-head"><h3 data-en="Export">导出</h3><button class="sheet-x" data-close aria-label="关闭" data-en-title="Close">×</button></div>
+    <div class="sheet-head"><h3 id="exportSheetTitle" data-en="Export">导出</h3><button class="sheet-x" data-close aria-label="关闭" data-en-aria="Close">×</button></div>
     <div class="sheet-row">
       <span class="sheet-row-label" data-en="Resolution">分辨率</span>
       <div class="seg" id="mDpiSeg"><button data-dpi="300">300</button><button data-dpi="600">600</button><button data-dpi="1200">1200</button></div>
@@ -379,10 +379,10 @@
   </div>
 </div>
 
-<div id="moreSheet" class="sheet-wrap hidden" role="dialog" aria-modal="true">
+<div id="moreSheet" class="sheet-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="moreSheetTitle">
   <div class="sheet">
     <div class="sheet-grip"></div>
-    <div class="sheet-head"><h3 data-en="More">更多</h3><button class="sheet-x" data-close aria-label="关闭" data-en-title="Close">×</button></div>
+    <div class="sheet-head"><h3 id="moreSheetTitle" data-en="More">更多</h3><button class="sheet-x" data-close aria-label="关闭" data-en-aria="Close">×</button></div>
     <button class="sheet-item" data-m="open"><span class="si-ic">＋</span><span class="si-tx"><span data-en="Open image…">打开图片…</span><small data-en="File, photo or camera; several exposures of one gel at once">文件、相册或拍照；可一次选同一块胶的多张曝光</small></span></button>
     <button class="sheet-item hidden" data-m="replaceKeep"><span class="si-ic">⇄</span><span class="si-tx"><span data-en="Replace image (keep labels)…">保留标注，更换底图…</span><small data-en="Same size adds contrast exposure; new gel re-detects &amp; keeps names">同尺寸并入曝光切换；新胶自动分道并保留名称</small></span></button>
     <button class="sheet-item" data-m="history"><span class="si-ic">◷</span><span class="si-tx"><span data-en="Recent projects">历史项目</span><small id="mCacheStatus" data-en="Continue from saved browser history">从本浏览器保存的历史继续</small></span></button>
@@ -402,10 +402,10 @@
   </div>
 </div>
 
-<div id="resultSheet" class="sheet-wrap hidden" role="dialog" aria-modal="true">
+<div id="resultSheet" class="sheet-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="resultSheetTitle">
   <div class="sheet">
     <div class="sheet-grip"></div>
-    <div class="sheet-head"><h3 data-en="Ready">已生成</h3><button class="sheet-x" data-close aria-label="关闭" data-en-title="Close">×</button></div>
+    <div class="sheet-head"><h3 id="resultSheetTitle" data-en="Ready">已生成</h3><button class="sheet-x" data-close aria-label="关闭" data-en-aria="Close">×</button></div>
     <div class="rs-file"><b id="rsName"></b> <span class="muted small" id="rsSize"></span></div>
     <div class="rs-preview hidden" id="rsPreview"><img id="rsImg" alt=""></div>
     <p class="sheet-info" id="rsTip"></p>
@@ -422,21 +422,23 @@
 <textarea id="floatEd" class="float-ed hidden" rows="1" autocomplete="off" spellcheck="false" title="编辑文字" data-en-title="Edit text"></textarea>
 <!-- under the text editor: font size of what is being edited; a line break for group labels -->
 <div id="fedBar" class="fed-bar hidden">
- <div id="fedSuggest" class="fed-suggest hidden" role="region" aria-label="常用泳道名" data-en-title="Recent lane names"></div>
+ <div id="fedSuggest" class="fed-suggest hidden" role="region" aria-label="常用泳道名" data-en-aria="Recent lane names"></div>
  <div class="fed-row">
   <span class="fed-lbl" id="fedSizeLbl"></span>
   <button data-fz="-" title="小一点" data-en-title="Smaller">A−</button><span class="fed-size" id="fedSize"></span><button data-fz="+" title="大一点" data-en-title="Larger">A+</button>
   <button data-fz="reset" id="fedReset" data-en="Default">默认</button>
   <button data-fz="br" id="fedBr" data-en="↵ New line">↵ 换行</button>
   <button data-fz="marker" id="fedMarker" data-en="Marker…">Marker…</button>
+  <button data-cond-act="cells" id="fedCondNav" class="hidden" data-en="Lane values →">填写各道值 →</button>
+  <span id="fedCondQuick" class="hidden"><button data-cond-val="+">+</button><button data-cond-val="−">−</button><button data-cond-val="" data-en="Clear">清空</button></span>
   <span class="fed-hint" id="fedHint"></span>
  </div>
- <div class="fed-row" role="group" aria-label="文字颜色" data-en-title="Text colour">
+ <div class="fed-row" role="group" aria-label="文字颜色" data-en-aria="Text colour">
   <span class="fed-lbl" data-en="Colour">颜色</span>
   <button data-format="autoColor" id="fedColorDefault" data-en="Default">默认</button><button data-format="red" id="fedRed" class="red-choice" data-en="● Red">● 标红</button>
   <span id="fedWeightControl"></span>
  </div>
- <div id="fedTextTools" class="fed-row hidden" role="toolbar" aria-label="名称格式">
+ <div id="fedTextTools" class="fed-row hidden" role="toolbar" aria-label="名称格式" data-en-aria="Name formatting">
   <button data-format="normal" id="fedNormal" data-en="Upright">正体</button><button data-format="italic" id="fedItalic" data-en="Italic">斜体</button>
   <button data-format="sup" id="fedSup" title="上标（再点恢复基线）" data-en-title="Superscript (click again to reset)">x²</button><button data-format="sub" id="fedSub" title="下标（再点恢复基线）" data-en-title="Subscript (click again to reset)">x₂</button>
   <button data-format="clear" id="fedClear" title="清除局部格式，跟随统一字形" data-en-title="Clear local formatting and follow the shared face" data-en="Clear">清除格式</button>
@@ -452,11 +454,11 @@
   <span class="fed-hint" data-en="Untick to follow the shared size and angle again. Empty angle = automatic for this name.">取消勾选即可恢复统一字号与角度；角度留空为此名称自动排版。</span>
  </details>
 </div>
-<div id="warnings"></div>
-<div id="toasts"></div>
+<div id="warnings" role="status" aria-live="polite"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
 
 <div id="helpDlg" class="dlg hidden"><div class="dlg-body">
-  <button class="dlg-x" id="btnHelpClose" title="关闭" data-en-title="Close">×</button>
+  <button class="dlg-x" id="btnHelpClose" title="关闭" data-en-title="Close" aria-label="关闭" data-en-aria="Close">×</button>
   <div class="help-updates"><span data-app-version></span><button class="btn sm" id="btnHelpUpdates" data-en="Release history">更新日志</button></div>
   <div class="m-only" data-en-html="
   <h3>On a phone</h3>
@@ -493,9 +495,9 @@
     <li><b>Show only some lanes</b>: drag the red frame on the original image. Cropping keeps lane names and marker choices.</li>
     <li><b>Remove a lane in the middle</b>: select it on the image and press <code>H</code> (or untick “Show”). A splice gap is added; state it in the legend.</li>
     <li><b>Group line</b>: drag from one lane name to another on the figure.</li>
-    <li><b>Target band arrow</b>: click “Target band”, then the band. The size is estimated from the marker; values outside the ladder are marked ≈.</li>
-    <li><b>+ / − rows</b>: add a row, then click cells on the figure to cycle + / − / empty.</li>
-    <li><b>Lane lines off</b>: set the count on the left (Settings on phones), then drag the ↔ end lines; the middle follows in real time. Drag a middle line to shift the grid. Turn off “Link spacing” or Alt-drag to adjust one lane. Counts include marker and empty lanes; changes can be undone.</li>
+    <li><b>Size arrow</b>: click “Size arrow”, then the band. The size is estimated from the marker; values outside the ladder are marked ≈.</li>
+    <li><b>Condition rows (+ / − or custom values)</b>: add a row and type its name, then press <code>Tab</code> (or click “Lane values →”) to fill cells one by one. Click any cell to cycle + / − / empty; double-click or <code>Shift+click</code> any cell to type custom text (e.g. <code>5×</code>, <code>50×</code>, <code>24 h</code>).</li>
+    <li><b>Lane lines off</b>: set the count on the left (Settings on phones), then drag the ↔ end lines; the middle follows in real time. Drag a middle line to shift the grid. Turn off “Link end-lane spacing” or Alt-drag to adjust one lane. Counts include marker and empty lanes; changes can be undone.</li>
     <li><b>Try detection again</b>: “Re-detect lanes + markers in crop” runs both stages inside the red frame, keeping confirmed marker choices and manual anchors. Removed marker roles are not re-added. Simply moving the crop does not reclassify lanes.</li>
     <li><b>Text sizes / marker labels</b>: use “Fonts &amp; sizes” above the figure, click a marker number, or double-click an existing marker lane on the raw image. Drag the panel title to move it aside. Marker controls stay open for show/hide and delete. Hiding preserves calibration; deleting removes the anchor too. Undo or re-position the band to restore a deleted mark.</li>
     <li><b>Lane-name rotation</b>: use “Name angle” above the figure. Auto keeps the existing layout rule; presets, the slider or numeric input set 0–90° for all lane names. Choose Auto to restore it. The angle is included in projects, styles and exports.</li>
@@ -529,14 +531,14 @@
     <li><b>只出一部分泳道</b>：拖红框边角调整范围，拖顶边“✥ 移动框”或按住 <code>Shift</code> 拖框内可保持同样大小整体平移（适合上下双排胶）；裁切保留泳道名称和 Marker 选择。</li>
     <li><b>剪掉中间某条泳道</b>：在原图上选中后按 <code>H</code>（或取消"显示"），会自动加拼接间隙，图注中需说明。</li>
     <li><b>分组横线</b>：在成图上从一个泳道名拖到另一个泳道名。</li>
-    <li><b>目标条带箭头</b>：点"目标条带"，再点那条带；大小按 Marker 估算，超出 Marker 范围会标 ≈。</li>
-    <li><b>+ / − 条件行</b>：加一行后，在成图上点格子即可在 + / − / 空 之间切换。</li>
-    <li><b>泳道线没对齐</b>：在左侧填写条数（手机在“设置”页），拖 ↔ 首尾线，中间实时均分；拖中间线可整体平移。关闭“等距联动”或按 Alt 拖动可单独微调。数量包含 Marker 和空道，修改可撤销。</li>
+    <li><b>分子量指示</b>：点“分子量指示”，再点那条带；大小按 Marker 估算，超出 Marker 范围会标 ≈。</li>
+    <li><b>条件行（+ / − 或自定义数值）</b>：加一行后直接输入条件名，按 <code>Tab</code>（或点“填写各道值 →”）逐道填写。成图上单击格子可快捷切换 + / − / 空；双击或按住 <code>Shift</code> 单击格子可输入自定义内容（如 <code>5×</code>、<code>50×</code>、<code>24 h</code>）。</li>
+    <li><b>泳道线没对齐</b>：在左侧填写条数（手机在“设置”页），拖 ↔ 首尾线，中间实时均分；拖中间线可整体平移。关闭“首尾等距联动”或按 Alt 拖动可单独微调。数量包含 Marker 和空道，修改可撤销。</li>
     <li><b>重新识别</b>：“框内重新识别泳道和 Marker”一次完成两个步骤，保留手动确认的 Marker 和定位点，不重新添加已取消的 Marker；单纯拖裁切框不会重新分类。</li>
     <li><b>字号 / Marker 显示</b>：成图上方“字体与字号”统一设置，也可点 Marker 数字或双击原图中已有的 Marker 泳道；面板可按住标题拖动移开。支持显示、隐藏和删除且不会自动收起。隐藏仍保留校准，删除同时移除定位点；可撤销或重新定位恢复。</li>
     <li><b>泳道名旋转</b>：点成图上方“泳道名角度”。默认自动沿用原有排版规则；可选预设、拖动滑块或输入 0–90°，对所有泳道名生效。选回“自动”即可恢复，角度会随项目、样式和导出保存。</li>
     <li><b>单个名称、换行与局部格式</b>：点泳道名，按 <code>Shift+Enter</code> 或点工具栏“<b>↵ 换行</b>”可手动分行；选中文字可设正体、斜体、上标、下标；未选中则作用于整段，再点一次上/下标可恢复基线。“清除格式”恢复统一字形，输入时可用 Ctrl/⌘+Z 撤销。默认统一字号与角度，按需开启“此泳道单独设置”，取消勾选即可恢复统一。</li>
-    <li><b>区域框</b>：在原图上拖出矩形，可选在成图右侧、下方或左侧放大展示，并可在成图上直接拖动放大图微调位置。<b>侧边括号</b>：在原图上拖过一段区域（拖尾、多聚体）。<b>侧边文字</b>：染色方法、抗体、曝光时间，放在胶图侧边或下方；可拖动（或用位置滑杆）沿胶边移动，避开其它文字。目标条带也可标成 <code>*</code>（非特异条带）、<code>#</code> 或 <code>†</code>。</li>
+    <li><b>区域框</b>：在原图上拖出矩形，可选在成图右侧、下方或左侧放大展示，并可在成图上直接拖动放大图微调位置。<b>侧边括号</b>：在原图上拖过一段区域（拖尾、多聚体）。<b>侧边文字</b>：染色方法、抗体、曝光时间，放在胶图侧边或下方；可拖动（或用位置滑杆）沿胶边移动，避开其它文字。分子量指示也可标成 <code>*</code>（非特异条带）、<code>#</code> 或 <code>†</code>。</li>
     <li><b>Marker 条带不对</b>：先核对泳道，再点型号搜索预览；“应用并识别”只改这一个 Marker。打开“核对条带”，选大小、点原图实际条带，最后点“完成”；拖黄线微调，Alt 关闭吸附。常用、自定义和备份在“Marker 库管理”；自定义型号默认仅保存，使用时需明确选择目标泳道。图例仅作示意；未匹配到的预测条带默认隐藏。</li>
     <li><b>旋转</b>：标注会跟着图一起转；可打开参考网格目测。</li>
   </ul>
@@ -553,7 +555,7 @@
 </div></div>
 
 <div id="markerLibDlg" class="dlg hidden"><div class="dlg-body marker-library-body" role="dialog" aria-modal="true" aria-labelledby="markerLibTitle">
-  <button class="dlg-x" id="btnMarkerLibClose" title="关闭" data-en-title="Close">×</button>
+  <button class="dlg-x" id="btnMarkerLibClose" title="关闭" data-en-title="Close" aria-label="关闭" data-en-aria="Close">×</button>
   <h3 id="markerLibTitle" data-en="Marker library">Marker 库管理</h3>
         <details class="adv" id="favAdv">
           <summary><span data-en="Starred common ladders (prioritised)">星标常用型号（优先识别）</span><span class="h3-note" id="favNote"></span></summary>
@@ -582,7 +584,7 @@
 </div></div>
 
 <div id="presetDlg" class="dlg hidden"><div class="dlg-body preset-body" role="dialog" aria-modal="true" aria-labelledby="presetDlgTitle">
-  <button class="dlg-x" id="btnPresetClose" title="关闭" data-en-title="Close">×</button>
+  <button class="dlg-x" id="btnPresetClose" title="关闭" data-en-title="Close" aria-label="关闭" data-en-aria="Close">×</button>
   <h3 id="presetDlgTitle" data-en="Lab default presets">实验室默认预设</h3>
   <p class="hint" data-en="Choose your lab’s common markers and preferred figure settings once. They stay cached in this browser and are applied automatically every time you import a gel.">选好实验室常用 Marker 与常用绘图参数，缓存在当前浏览器长久生效；以后每次导入胶图都会自动按你的预设识别与排版。</p>
 
@@ -717,7 +719,7 @@
 </div></div>
 
 <div id="replaceChoiceDlg" class="dlg hidden"><div class="dlg-body replace-choice-body" role="dialog" aria-modal="true" aria-labelledby="rcTitle">
-  <button class="dlg-x" id="rcClose" title="关闭" data-en-title="Close" aria-label="Close">×</button>
+  <button class="dlg-x" id="rcClose" title="关闭" data-en-title="Close" aria-label="关闭" data-en-aria="Close">×</button>
   <h3 id="rcTitle" data-en="Replace gel image">更换凝胶图片</h3>
   <p class="pf-lead" id="rcLead"></p>
   <div class="replace-choices">
@@ -734,7 +736,7 @@
 </div></div>
 
 <div id="preflightDlg" class="dlg hidden"><div class="dlg-body pf" role="dialog" aria-modal="true" aria-labelledby="pfTitle">
-  <button class="dlg-x" id="pfClose" title="关闭" data-en-title="Close" aria-label="Close">×</button>
+  <button class="dlg-x" id="pfClose" title="关闭" data-en-title="Close" aria-label="关闭" data-en-aria="Close">×</button>
   <h3 id="pfTitle" data-en="Pre-flight check">导出前检查</h3>
   <p class="pf-lead" id="pfLead"></p>
   <div id="pfList"></div>

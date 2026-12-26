@@ -21,11 +21,12 @@
     set(lang === 'en' ? el.getAttribute(enAttr) : el.getAttribute(zhAttr));
   }
   function apply(root) {
-    (root || document).querySelectorAll('[data-en],[data-en-html],[data-en-title],[data-en-placeholder]').forEach(el => {
+    (root || document).querySelectorAll('[data-en],[data-en-html],[data-en-title],[data-en-placeholder],[data-en-aria]').forEach(el => {
       swap(el, 'data-en', 'data-zh', () => el.textContent, v => { el.textContent = v; });
       swap(el, 'data-en-html', 'data-zh-html', () => el.innerHTML, v => { el.innerHTML = v; });
       swap(el, 'data-en-title', 'data-zh-title', () => el.title, v => { el.title = v; });
       swap(el, 'data-en-placeholder', 'data-zh-placeholder', () => el.placeholder, v => { el.placeholder = v; });
+      swap(el, 'data-en-aria', 'data-zh-aria', () => el.getAttribute('aria-label') || '', v => { el.setAttribute('aria-label', v); });
     });
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
     const b = document.getElementById('btnLang');

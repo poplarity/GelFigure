@@ -26,7 +26,7 @@
   function layout(){
     const box=$('editorBox').getBoundingClientRect(),banner=$('modeBanner'),bar=$('selBar');
     const br=banner.getBoundingClientRect(),sr=bar.getBoundingClientRect();
-    const top=UI.isPhone()&&!banner.classList.contains('hidden')?Math.max(0,br.bottom-box.top+8):0;
+    const top=(UI.isPhone()||banner.parentNode===$('editorBox'))&&!banner.classList.contains('hidden')?Math.max(0,br.bottom-box.top+8):0;
     const bottom=!bar.classList.contains('hidden')?Math.max(0,box.bottom-sr.top+8):0;
     card.style.top=Math.max(UI.isPhone()?8:10,top)+'px';
     card.style.maxHeight=Math.max(40,box.height-Math.max(10,top)-bottom-10)+'px';
@@ -41,13 +41,21 @@
   });
   [$('editorBox'),$('modeBanner'),$('selBar')].forEach(el=>layoutObserver.observe(el));
   function movePop(pop,x,y,remember=false){
-    const v=window.visualViewport,left=(v?.offsetLeft||0)+8,top=(v?.offsetTop||0)+8;
-    const width=v?.width||innerWidth,height=v?.height||innerHeight;
-    const maxW=Math.max(1,width-16)+'px',maxH=Math.max(1,height-16)+'px';
+    const v=window.visualViewport;
+    const vLeft=v?.offsetLeft||0, vTop=v?.offsetTop||0, width=v?.width||innerWidth, height=v?.height||innerHeight;
+    let left=vLeft+8, top=vTop+8, right=vLeft+width-8, bottom=vTop+height-8;
+    // Keep floating panels clear of the phone bottom navigation and the on-screen keyboard.
+    const nav=$('mNav');
+    if(nav&&nav.getClientRects().length){
+      const nr=nav.getBoundingClientRect();
+      if(nr.height>0&&nr.top<bottom&&nr.top>top)bottom=Math.min(bottom,nr.top-6);
+    }
+    if(bottom-top<80)bottom=top+80;
+    const maxW=Math.max(1,right-left)+'px',maxH=Math.max(1,bottom-top)+'px';
     if(pop.style.maxWidth!==maxW)pop.style.maxWidth=maxW;
     if(pop.style.maxHeight!==maxH)pop.style.maxHeight=maxH;
     const r=pop.getBoundingClientRect();
-    const pos={x:E.clamp(x,left,Math.max(left,left+width-r.width-16)),y:E.clamp(y,top,Math.max(top,top+height-r.height-16))};
+    const pos={x:E.clamp(x,left,Math.max(left,right-r.width)),y:E.clamp(y,top,Math.max(top,bottom-r.height))};
     // assigning an unchanged value still marks the box dirty and re-fires the observer
     if(pop.style.left!==pos.x+'px')pop.style.left=pos.x+'px';
     if(pop.style.top!==pos.y+'px')pop.style.top=pos.y+'px';
@@ -119,7 +127,9 @@
     const all=G.Ladders.ordered(kind).filter(l=>modelMatches(l,query));
     if(!all.some(l=>l.id===modelCandidate))modelCandidate=all.some(l=>l.id===m.ladderId)?m.ladderId:(all[0]?.id||'');
     $('markerModelTarget').textContent=L(`修改泳道 ${m.lane+1} 的 Marker；其他泳道不变`,`Editing the Marker in lane ${m.lane+1}; other lanes stay unchanged`);
-    $('markerModelHint').textContent=L('选择仅预览；点“应用并识别”后才更新当前泳道。点右侧 ☆ 可星标为常用，以后优先用它识别 Marker 泳道。','Selecting previews only. Apply and detect updates this lane. Click ☆ to star common ladders for automatic lane priority.');
+    $('markerModelHint').textContent=tapMode()
+      ?L('选择仅预览；点按“应用并识别”后才更新当前泳道。点按右侧 ☆ 可星标为常用，以后优先用它识别 Marker 泳道。','Selecting previews only. Apply and detect updates this lane. Tap ☆ to star common ladders for automatic lane priority.')
+      :L('选择仅预览；点“应用并识别”后才更新当前泳道。点右侧 ☆ 可星标为常用，以后优先用它识别 Marker 泳道。','Selecting previews only. Apply and detect updates this lane. Click ☆ to star common ladders for automatic lane priority.');
     const handleDeleteCustomModel=id=>{
       const target=G.Ladders.get(id);
       if(!target||!target.custom)return;
@@ -140,7 +150,7 @@
     $('markerModelResults').scrollTop=scroll;
     const lad=G.Ladders.get(modelCandidate);
     $('markerModelApply').disabled=!lad;
-    $('markerModelPreview').innerHTML=lad?`<h4>${esc(lad.name)}</h4><p class="hint">${L('从大到小','Largest to smallest')} · ${kind==='protein'?'kDa':'bp'}${lad.custom?' · '+L('自定义型号','Custom ladder'):''}</p><div class="model-size-chips">${lad.sizes.map(bp=>`<span class="${(lad.ref||[]).includes(bp)?'reference':''}">${bp}${(lad.ref||[]).includes(bp)?' ★':''}</span>`).join('')}</div><p class="hint">${L('★ 为厂家标明的参考带；实际位置需对照原图。','★ marks manufacturer reference bands; check actual positions on your gel.')}</p><div class="marker-preview-actions"><button type="button" class="btn sm" id="markerModelFavorite">${G.Ladders.isFavorite(lad.id)?L('★ 已星标为常用','★ Starred as common'):L('☆ 星标为常用','☆ Star as common')}</button>${lad.custom?`<button type="button" class="btn sm danger" id="markerModelDeleteCustom">${L('删除此型号','Delete ladder')}</button>`:''}</div><p class="hint">${L('星标后，导入或重新识别时将优先用它查找 Marker 泳道。','Starred ladders are checked first to identify marker lanes.')}</p>`:`<p class="hint">${L('可在库管理中添加自定义条带大小。','Custom band sizes can be added in the marker library.')}</p>`;
+    $('markerModelPreview').innerHTML=lad?`<h4>${esc(lad.name)}</h4><p class="hint">${L('从大到小','Largest to smallest')} · ${kind==='protein'?'kDa':'bp'}${lad.custom?' · '+L('自定义型号','Custom ladder'):''}</p><div class="model-size-chips">${lad.sizes.map(bp=>`<span class="${(lad.ref||[]).includes(bp)?'reference':''}">${bp}${(lad.ref||[]).includes(bp)?' ★':''}</span>`).join('')}</div>${(lad.ref||[]).length?`<p class="hint">${L('★ 为厂家标明的参考带；实际位置需对照原图。','★ marks manufacturer reference bands; check actual positions on your gel.')}</p>`:''}<div class="marker-preview-actions"><button type="button" class="btn sm" id="markerModelFavorite">${G.Ladders.isFavorite(lad.id)?L('★ 已星标为常用','★ Starred as common'):L('☆ 星标为常用','☆ Star as common')}</button>${lad.custom?`<button type="button" class="btn sm danger" id="markerModelDeleteCustom">${L('删除此型号','Delete ladder')}</button>`:''}</div><p class="hint">${L('星标后，导入或重新识别时将优先用它查找 Marker 泳道。','Starred ladders are checked first to identify marker lanes.')}</p>`:`<p class="hint">${L('可在库管理中添加自定义条带大小。','Custom band sizes can be added in the marker library.')}</p>`;
     if($('markerModelFavorite'))$('markerModelFavorite').onclick=()=>{G.Ladders.toggleFavorite(lad.id);renderModels(true);$('markerModelFavorite')?.focus();};
     if($('markerModelDeleteCustom'))$('markerModelDeleteCustom').onclick=()=>handleDeleteCustomModel(lad.id);
   }
@@ -160,11 +170,27 @@
   };
   $('markerModelCustom').onclick=()=>{if(!validModelTarget())return;const mi=index(modelTarget.marker),trigger=modelReturn;closeModel(false);UI.openMarkerLibrary(mi,trigger);};
   UI.bindMarkerDialog(modelDlg,closeModel);
+  const tapMode=()=>!!(G.Mobile?.isPhone?.()||UI.isPhone()||window.matchMedia?.('(pointer: coarse)')?.matches);
   function guideBannerText(m) {
-    if (!m || selected == null) return L('点黄色泳道条带选大小，或点“首尾两点快速对齐”只需标 2 个端点即可自动对齐全部；拖黄线微调', 'Click a band on the yellow lane, or use 2-point quick align to auto-align from top & bottom bands');
-    if (twoStep === 1) return L(`第 1/2 步：在黄色 Marker 泳道上点「${size(selected, m)}」的实际条带`, `Step 1/2: click the real ${size(selected, m)} band on the yellow marker lane`);
-    if (twoStep === 2) return L(`第 2/2 步：在黄色 Marker 泳道上点「${size(selected, m)}」的实际条带（标完自动对齐其余条带）`, `Step 2/2: click the real ${size(selected, m)} band on the yellow lane — remaining bands auto-align`);
-    return L(`已选 ${size(selected, m)}，点黄色 Marker 泳道上的实际条带`, `${size(selected, m)} selected: click its real band on the yellow marker lane`);
+    const t = tapMode();
+    if (!m || selected == null) return t
+      ? L('点按黄色泳道条带选大小，或点按“首尾两点快速对齐”只需标 2 个端点即可自动对齐全部；拖黄线微调', 'Tap a band on the yellow lane, or use 2-point quick align to auto-align from top & bottom bands')
+      : L('点黄色泳道条带选大小，或点“首尾两点快速对齐”只需标 2 个端点即可自动对齐全部；拖黄线微调', 'Click a band on the yellow lane, or use 2-point quick align to auto-align from top & bottom bands');
+    if (twoStep === 1) return t
+      ? L(`第 1/2 步：在黄色 Marker 泳道上点按「${size(selected, m)}」的实际条带`, `Step 1/2: tap the real ${size(selected, m)} band on the yellow marker lane`)
+      : L(`第 1/2 步：在黄色 Marker 泳道上点「${size(selected, m)}」的实际条带`, `Step 1/2: click the real ${size(selected, m)} band on the yellow marker lane`);
+    if (twoStep === 2) return t
+      ? L(`第 2/2 步：在黄色 Marker 泳道上点按「${size(selected, m)}」的实际条带（标完自动对齐其余条带）`, `Step 2/2: tap the real ${size(selected, m)} band on the yellow lane — remaining bands auto-align`)
+      : L(`第 2/2 步：在黄色 Marker 泳道上点「${size(selected, m)}」的实际条带（标完自动对齐其余条带）`, `Step 2/2: click the real ${size(selected, m)} band on the yellow lane — remaining bands auto-align`);
+    return t
+      ? L(`已选 ${size(selected, m)}，点按黄色 Marker 泳道上的实际条带`, `${size(selected, m)} selected: tap its real band on the yellow marker lane`)
+      : L(`已选 ${size(selected, m)}，点黄色 Marker 泳道上的实际条带`, `${size(selected, m)} selected: click its real band on the yellow marker lane`);
+  }
+  function refreshBanner(){
+    const m=current();
+    if(!m||App.mode!=='marker-band')return false;
+    $('modeText').textContent=guideBannerText(m);
+    return true;
   }
   function diagram(lad,m){
     const ks=lad.sizes,H=Math.max(200,ks.length*18),span=Math.max(1e-6,Math.log(ks[0])-Math.log(ks[ks.length-1]));
@@ -183,15 +209,18 @@
   }
   function quickBoxHtml(lad,m){
     const anchors=m.bands.filter(b=>b.manual&&!b.excluded),matched=m.bands.filter(b=>b.matched||b.manual).length;
+    const t=tapMode();
     if(twoStep===1||twoStep===2){
       const title=twoStep===1?L('第 1/2 步 · 标首条带（最大）','Step 1/2 · Top band'):L('第 2/2 步 · 标尾条带（最小）','Step 2/2 · Bottom band');
       const desc=twoStep===1
-        ?L(`点左侧黄色泳道上的「${size(selected,m)}」；若该带不可见，先在下方换选可见的最大条带。`,`Click real ${size(selected,m)} on the yellow lane, or pick another visible top band below.`)
-        :L(`✓ 第 1 点已标。再点「${size(selected,m)}」，其余条带将自动对齐。`,`✓ 1st anchored. Click ${size(selected,m)} to auto-align all remaining bands.`);
+        ?(t?L(`点按黄色泳道上的「${size(selected,m)}」；若该带不可见，先在下方换选可见的最大条带。`,`Tap real ${size(selected,m)} on the yellow lane, or pick another visible top band below.`)
+           :L(`点左侧黄色泳道上的「${size(selected,m)}」；若该带不可见，先在下方换选可见的最大条带。`,`Click real ${size(selected,m)} on the yellow lane, or pick another visible top band below.`))
+        :(t?L(`✓ 第 1 点已标。再点按「${size(selected,m)}」，其余条带将自动对齐。`,`✓ 1st anchored. Tap ${size(selected,m)} to auto-align all remaining bands.`)
+           :L(`✓ 第 1 点已标。再点「${size(selected,m)}」，其余条带将自动对齐。`,`✓ 1st anchored. Click ${size(selected,m)} to auto-align all remaining bands.`));
       return `<div class="marker-quick-box is-active" role="status"><span class="marker-quick-step">${title}</span><p class="marker-quick-hint">${desc}</p><div class="marker-quick-actions"><button type="button" class="btn sm ghost" id="markerTwoPointCancel">${L('退出引导','Exit guide')}</button></div></div>`;
     }
     if(twoStep==='done'){
-      return `<div class="marker-quick-box is-done" role="status"><span class="marker-quick-step">${L('✓ 已按首尾 2 点自动对齐','✓ Auto-aligned from 2 ends')}</span><p class="marker-quick-hint">${L(`已定位 ${matched}/${m.bands.length} 条带，可继续拖黄线微调或点“完成”。`,`Located ${matched}/${m.bands.length} bands. Drag yellow lines to fine-tune or click Done.`)}</p><div class="marker-quick-actions"><button type="button" class="btn sm" id="markerTwoPointStart">${L('重新首尾校准','Re-align 2 ends')}</button></div></div>`;
+      return `<div class="marker-quick-box is-done" role="status"><span class="marker-quick-step">${L('✓ 已按首尾 2 点自动对齐','✓ Auto-aligned from 2 ends')}</span><p class="marker-quick-hint">${t?L(`已定位 ${matched}/${m.bands.length} 条带，可继续拖黄线微调或点按“完成”。`,`Located ${matched}/${m.bands.length} bands. Drag yellow lines to fine-tune or tap Done.`):L(`已定位 ${matched}/${m.bands.length} 条带，可继续拖黄线微调或点“完成”。`,`Located ${matched}/${m.bands.length} bands. Drag yellow lines to fine-tune or click Done.`)}</p><div class="marker-quick-actions"><button type="button" class="btn sm" id="markerTwoPointStart">${L('重新首尾校准','Re-align 2 ends')}</button></div></div>`;
     }
     return `<div class="marker-quick-box"><button type="button" class="btn sm primary marker-quick-btn" id="markerTwoPointStart">${anchors.length?L('重新首尾两点对齐','Re-align by 2 ends'):L('首尾两点快速对齐','2-point quick align')}</button><p class="marker-quick-hint">${L('只需标出最大与最小 2 条带，其余自动对齐（也可直接拖黄线）','Mark top & bottom bands to auto-align the rest (or drag yellow lines)')}</p>${anchors.length?`<div class="marker-quick-actions"><span class="marker-quick-hint">${L(`已固定 ${anchors.length} 点`,`${anchors.length} anchored`)}</span><button type="button" class="btn sm ghost" id="markerClearAnchors">${L('清除重标','Reset')}</button></div>`:''}</div>`;
   }
@@ -202,7 +231,7 @@
       <div class="marker-ref-lane">${L('泳道','Lane')} ${m.lane+1} · ${App.gelKind()==='protein'?'kDa':'bp'}</div>
       <p class="marker-ref-model">${esc(lad.name)}</p><button class="btn sm ghost" id="markerReferenceChange">${L('更换型号…','Change ladder…')}</button>
       ${quickBoxHtml(lad,m)}
-      <p class="marker-ref-instruction" role="status">${selected!=null?L(`已选 ${size(selected,m)} → 点原图实际条带`,`${size(selected,m)} selected → click its real band`):L('也可直接点下方大小再点原图，或拖动黄线微调。','Or pick a size below and click the band, or drag yellow lines.')}</p>
+      <p class="marker-ref-instruction" role="status">${selected!=null?(tapMode()?L(`已选 ${size(selected,m)} → 点按原图实际条带`,`${size(selected,m)} selected → tap its real band`):L(`已选 ${size(selected,m)} → 点原图实际条带`,`${size(selected,m)} selected → click its real band`)):(tapMode()?L('也可直接点按下方大小再点按原图，或拖动黄线微调。','Or tap a size below and tap the band, or drag yellow lines.'):L('也可直接点下方大小再点原图，或拖动黄线微调。','Or pick a size below and click the band, or drag yellow lines.'))}</p>
       <div class="marker-reference-scroll">${diagram(lad,m)}</div>
       <p class="marker-ref-note">${L('★/橙色为参考带；示意间距与真实胶图不同。','Orange marks reference bands. Schematic spacing differs from your gel.')}</p>`;
     card.classList.remove('hidden');card.querySelector('.marker-reference-scroll').scrollTop=top;requestAnimationFrame(layout);
@@ -217,7 +246,7 @@
   }
   function open(mi,band,focus=true){
     const m=S()?.markers[mi];if(!m)return;UI.flushPending();closeLabels();closePicker();active=m;applied=m.ladderId;candidate=G.Ladders.get(m.ladderId)?m.ladderId:App.defaultLadder(App.gelKind());twoStep=0;twoStepFresh=false;selected=band>=0?m.bands[band]?.bp??null:null;
-    G.FigEdit.setMode('marker-band');if(G.Mobile&&UI.isPhone())G.Mobile.setView('raw');render(true);App.selLane=m.lane;
+    G.FigEdit.setMode('marker-band');$('modeText').textContent=guideBannerText(m);if(G.Mobile&&UI.isPhone())G.Mobile.setView('raw');render(true);App.selLane=m.lane;
     if(focus)requestAnimationFrame(()=>{if(current()===m){const r=layout();G.Editor.fitMarker(m.lane,card.offsetWidth+18,r.top,r.bottom);}});else G.Editor.draw();
   }
   function assignLane(i,mi){
@@ -252,20 +281,25 @@
       const lad=G.Ladders.get(m.ladderId),nextSize=lad?.sizes.slice().reverse().find(s=>s!==bp);
       if(nextSize!=null){
         twoStep=2;selected=nextSize;App.commit();$('modeText').textContent=guideBannerText(m);G.Editor.draw();
-        UI.toast(L(`已标定 ${size(bp,m)}，请继续点「${size(nextSize,m)}」条带`,`Anchored ${size(bp,m)}; now click ${size(nextSize,m)}`),3000);
+        UI.toast(tapMode()
+          ?L(`已标定 ${size(bp,m)}，请继续点按「${size(nextSize,m)}」条带`,`Anchored ${size(bp,m)}; now tap ${size(nextSize,m)}`)
+          :L(`已标定 ${size(bp,m)}，请继续点「${size(nextSize,m)}」条带`,`Anchored ${size(bp,m)}; now click ${size(nextSize,m)}`),3000);
         return;
       }
     }
     if(twoStep===2){
       twoStep='done';selected=null;App.commit();$('modeText').textContent=guideBannerText(m);G.Editor.draw();
-      UI.toast(L('已按首尾 2 点自动对齐全部条带！可拖动黄线微调或点“完成”','Auto-aligned all bands from 2 ends! Drag yellow lines to adjust or click Done.'),3600);
+      UI.toast(tapMode()
+        ?L('已按首尾 2 点自动对齐全部条带！可拖动黄线微调或点按“完成”','Auto-aligned all bands from 2 ends! Drag yellow lines to adjust or tap Done.')
+        :L('已按首尾 2 点自动对齐全部条带！可拖动黄线微调或点“完成”','Auto-aligned all bands from 2 ends! Drag yellow lines to adjust or click Done.'),3600);
       return;
     }
     selected=null;App.commit();
     $('modeText').textContent=guideBannerText(m);
   }
   function bandPicker(m,y,oldBp){
-    closeLabels();bandTarget={marker:m,state:S()};const lad=G.Ladders.get(m.ladderId);if(!lad)return;
+    closeLabels();bandTarget={marker:m,state:S(),ladderId:m.ladderId};const lad=G.Ladders.get(m.ladderId);if(!lad)return;
+    picker.setAttribute('aria-label',L('选择条带大小','Choose band size'));
     picker.innerHTML=`<div class="marker-pop-head">${popTitle(L('这条带的大小','Band size'))}<button class="btn sm ghost" id="markerBandClose" aria-label="${L('关闭','Close')}">×</button></div>
       <div class="marker-size-grid">${lad.sizes.map(bp=>`<button data-band-size="${bp}" class="${bp===oldBp?'selected ':''}${(lad.ref||[]).includes(bp)?'reference':''}">${bp}</button>`).join('')}</div>
       <p class="hint">${L('标出首尾等 2 条带后，其余条带会自动对齐；橙色为参考带。','Mark 2 bands (e.g. top & bottom) to auto-align the rest; orange = reference.')} ${App.gelKind()==='protein'?'kDa':'bp'}</p>
@@ -277,21 +311,31 @@
   }
   function point(x,y,free=false){
     const m=current();if(!m)return;if(candidate!==m.ladderId){UI.toast(L('先使用预览型号，再校准条带','Apply the previewed ladder before calibration'));return;}
-    if(Math.abs(x-S().lanes[m.lane].x)>Math.max(S().laneHalfW*1.8,(S().lanePitch||40)*0.45)){UI.toast(L('请点当前黄色 Marker 泳道；换泳道请点左侧“换泳道”','Click the active yellow marker lane; use Change lane to select another'));return;}
+    if(Math.abs(x-S().lanes[m.lane].x)>Math.max(S().laneHalfW*1.8,(S().lanePitch||40)*0.45)){UI.toast(tapMode()?L('请点按当前黄色 Marker 泳道；换泳道请在“设置”中更换','Tap the active yellow marker lane; change lanes in Settings'):L('请点当前黄色 Marker 泳道；换泳道请点左侧“换泳道”','Click the active yellow marker lane; use Change lane to select another'));return;}
     y=snap(m,y,free);if(selected!=null)placeBand(m,selected,y);else bandPicker(m,y,null);
   }
   function editBand(mi,bi){const m=S()?.markers[mi],b=m?.bands[bi];if(!b)return;open(mi,null,false);bandPicker(m,b.y,b.bp);}
+  function bindBandChecks(m){
+    labels.querySelectorAll('[data-visible-size]').forEach(cb=>cb.onchange=()=>{const b=m.bands.find(b=>b.bp===+cb.dataset.visibleSize);if(!b)return;b.show=cb.checked;if(cb.checked)delete b.userHidden;else b.userHidden=true;App.commit();});
+  }
+  function paintBandChecks(m){
+    const box=labels.querySelector('.marker-pop-bands');if(!box)return;
+    box.dataset.unit=m.unit||'';
+    box.innerHTML=m.bands.map(b=>`<label class="switch"><input type="checkbox" data-visible-size="${b.bp}" ${b.show?'checked':''} ${b.excluded?'disabled':''}>${esc(G.Ladders.fmt(b.bp,m.unit))}</label>`).join('');
+    bindBandChecks(m);
+  }
   function labelPopover(mi,bi,anchor){
-    const m=S()?.markers[mi];if(!m)return;const at=(anchor||$('preview')).getBoundingClientRect();UI.flushPending();closePicker();closeLabels();const bp=m.bands[bi]?.bp;labelTarget={marker:m,state:S(),bp};
+    const m=S()?.markers[mi];if(!m)return;const at=(anchor||$('preview')).getBoundingClientRect();UI.flushPending();closePicker();closeLabels();const bp=m.bands[bi]?.bp;labelTarget={marker:m,state:S(),bp,ladderId:m.ladderId};
+    labels.setAttribute('aria-label',L('Marker 标签与显示设置','Marker label and display settings'));
     labels.innerHTML=`<div class="marker-pop-head">${popTitle(L('Marker · 泳道','Marker · lane')+' '+(m.lane+1))}<button class="btn sm ghost" id="markerPopClose" aria-label="${L('关闭','Close')}">×</button></div>
       <label class="inline-label">${L('全部 Marker 字号','All Marker sizes')} <input id="markerPopPt" class="num" type="number" min="4" max="14" step="0.5" value="${S().style.markerPt||''}" placeholder="${S().style.fontPt}"> pt</label>
       ${G.FigEdit.weightField('markerPopWeight', m.weight)}
       ${G.FigEdit.colorField('markerPopColor',m.color,L('此 Marker 颜色','This marker colour'))}
       ${bp!=null?G.FigEdit.colorField('markerBandColor',m.bands[bi].color,L('所选大小颜色','Selected size colour'),L('跟随此 Marker','Follow this marker')):''}
-      ${bp!=null?`<div class="marker-selected-actions"><b>${esc(size(bp,m))}</b><button class="btn sm" id="markerHideOne">${L('隐藏标签','Hide label')}</button><button class="btn sm danger" id="markerDeleteOne">${L('删除标记','Delete mark')}</button></div>`:''}
+      ${bp!=null?`<div class="marker-selected-actions"><b id="markerSelSize">${esc(size(bp,m))}</b><button class="btn sm" id="markerHideOne">${L('隐藏标签','Hide label')}</button><button class="btn sm danger" id="markerDeleteOne">${L('删除标记','Delete mark')}</button></div>`:''}
       <div class="marker-pop-options"><label>${L('单位','Unit')}<select id="markerPopUnit">${UI.markerUnitOptions(App.gelKind())}</select></label><label>${L('标签位置','Label side')}<select id="markerPopSide"><option value="auto">${L('自动','Auto')}</option><option value="left">${L('左','Left')}</option><option value="right">${L('右','Right')}</option></select></label></div>
       <p class="hint">${L('勾选只控制显示，隐藏仍保留校准；删除会移除该定位点。','Visibility keeps calibration; Delete removes the anchor too.')}</p>
-      <div class="marker-pop-bands">${m.bands.map(b=>`<label class="switch"><input type="checkbox" data-visible-size="${b.bp}" ${b.show?'checked':''} ${b.excluded?'disabled':''}>${esc(G.Ladders.fmt(b.bp,m.unit))}</label>`).join('')}</div>
+      <div class="marker-pop-bands" data-unit="${esc(m.unit||'')}">${m.bands.map(b=>`<label class="switch"><input type="checkbox" data-visible-size="${b.bp}" ${b.show?'checked':''} ${b.excluded?'disabled':''}>${esc(G.Ladders.fmt(b.bp,m.unit))}</label>`).join('')}</div>
       <div class="actions"><button class="btn sm" id="markerPopGuide">${L('定位条带 / 图例','Locate bands / reference')}</button><button class="btn sm danger" id="markerRemoveLane">${L('取消此 Marker','Remove marker role')}</button></div>`;
     place(labels,at);$('markerPopClose').onclick=closeLabels;$('markerPopUnit').value=m.unit;$('markerPopSide').value=m.side;$('markerPopWeight').value=String(m.weight||400);
     $('markerPopPt').onchange=e=>{S().style.markerPt=e.target.value===''?null:E.clamp(+e.target.value||7,4,14);App.commit();};
@@ -299,7 +343,7 @@
     G.FigEdit.bindColor('markerPopColor',m,true);
     if(bp!=null)G.FigEdit.bindColor('markerBandColor',()=>m.bands.find(b=>b.bp===bp),true);
     $('markerPopUnit').onchange=e=>{m.unit=e.target.value;App.commit();};$('markerPopSide').onchange=e=>{m.side=e.target.value;App.commit();};
-    labels.querySelectorAll('[data-visible-size]').forEach(cb=>cb.onchange=()=>{const b=m.bands.find(b=>b.bp===+cb.dataset.visibleSize);b.show=cb.checked;if(cb.checked)delete b.userHidden;else b.userHidden=true;App.commit();});
+    bindBandChecks(m);
     if($('markerHideOne'))$('markerHideOne').onclick=()=>{const b=m.bands.find(b=>b.bp===bp);b.show=!b.show;if(b.show)delete b.userHidden;else b.userHidden=true;App.commit();};
     if($('markerDeleteOne'))$('markerDeleteOne').onclick=()=>{App.removeMarkerBand(index(m),bp);App.commit();UI.toast(L('标记已删除，Ctrl/⌘+Z 可撤销','Mark deleted; Ctrl/⌘+Z undoes it'));};
     $('markerPopGuide').onclick=()=>open(index(m),bi);
@@ -307,7 +351,13 @@
     syncLabels();
   }
   function syncLabels(){
-    if(!labelTarget)return;const m=labelTarget.marker;if(S()!==labelTarget.state||!S().markers.includes(m)){closeLabels();return;}
+    if(!labelTarget)return;const m=labelTarget.marker;if(S()!==labelTarget.state||!S().markers.includes(m)||m.ladderId!==labelTarget.ladderId){closeLabels();return;}
+    // labels inside the popover follow the current unit (bp / kb / kDa / inline / none)
+    const bandsBox=labels.querySelector('.marker-pop-bands');
+    if(bandsBox&&bandsBox.dataset.unit!==(m.unit||''))paintBandChecks(m);
+    if($('markerSelSize')&&labelTarget.bp!=null)$('markerSelSize').textContent=size(labelTarget.bp,m);
+    if($('markerPopUnit')&&$('markerPopUnit').value!==m.unit)$('markerPopUnit').value=m.unit;
+    if($('markerPopSide')&&$('markerPopSide').value!==m.side)$('markerPopSide').value=m.side;
     labels.querySelectorAll('[data-visible-size]').forEach(cb=>{const b=m.bands.find(b=>b.bp===+cb.dataset.visibleSize);cb.checked=!!b?.show;cb.disabled=!b||!!b.excluded;cb.parentElement.classList.toggle('is-deleted',!b||!!b.excluded);});
     for(const [id,value] of [['markerPopColor',m.color],['markerBandColor',m.bands.find(b=>b.bp===labelTarget.bp)?.color]]){
       const el=$(id);if(el){el.value=value==='red'?'red':'';el.classList.toggle('is-red',value==='red');}
@@ -316,13 +366,28 @@
   }
   App.on(w=>{
     if(w==='loaded'){closeModel(false);close();closeLabels();popPositions.clear();moving=null;if(App.mode==='marker-lane')G.FigEdit.setMode(null);return;}
-    if(w==='change'){if(modelTarget&&!validModelTarget())closeModel(false);if(bandTarget&&(S()!==bandTarget.state||!S().markers.includes(bandTarget.marker)))closePicker();if(active){if(current())render();else close();}syncLabels();}
+    if(w==='change'){if(modelTarget&&!validModelTarget())closeModel(false);if(bandTarget&&(S()!==bandTarget.state||!S().markers.includes(bandTarget.marker)||bandTarget.marker.ladderId!==bandTarget.ladderId))closePicker();
+      if(active){const m=current();if(!m)close();else{
+        // the active ladder was deleted/changed elsewhere (e.g. deleting a custom Marker falls back):
+        // drop stale pending calibration choices instead of pointing at sizes of the old ladder
+        if(applied&&applied!==m.ladderId||!G.Ladders.get(m.ladderId)){selected=null;twoStep=0;twoStepFresh=false;closePicker();if(App.mode==='marker-band'&&$('modeText'))$('modeText').textContent=guideBannerText(m);}
+        render();
+      }}syncLabels();}
   });
   [picker,labels].forEach(pop=>pop.addEventListener('keydown',e=>{e.stopPropagation();if(e.isComposing)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!['text','number'].includes(e.target.type)){e.preventDefault();e.shiftKey?App.redo():App.undo();return;}if(e.key==='Escape')pop===picker?closePicker():closeLabels();}));
   card.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){e.stopPropagation();close();}});
+  // Escape must close a floating band/label panel even when focus moved outside it (e.g. to the
+  // figure or the raw canvas). Capture first; panels' own keydown handles in-panel Escape.
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+    if(UI.modalOpen&&UI.modalOpen())return;
+    if(picker.contains(e.target)||labels.contains(e.target))return;
+    if(!picker.classList.contains('hidden')){e.preventDefault();e.stopPropagation();closePicker();return;}
+    if(!labels.classList.contains('hidden')){e.preventDefault();e.stopPropagation();closeLabels();}
+  },true);
   document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target))closePicker();if(!labels.contains(e.target))closeLabels();},true);
-  G.I18N.onChange(()=>{closeModel(false);closePicker();closeLabels();if(current())render();});
-  G.MarkerUI={open,close,layout,labelPopover,chooseModel,applyModel,pickLane,chooseLane,pickAt,assignLane,point,editBand,snapPreview,
+  G.I18N.onChange(()=>{closeModel(false);closePicker();closeLabels();if(current()){render();refreshBanner();}});
+  G.MarkerUI={open,close,layout,refreshBanner,labelPopover,chooseModel,applyModel,pickLane,chooseLane,pickAt,assignLane,point,editBand,snapPreview,
     pendingSize:()=>selected!=null,
     pendingLabel:()=>(selected!=null&&current()?size(selected,current()):null),
     activeLane:()=>current()?.lane??-1,

@@ -37,6 +37,8 @@ import { cropLaneResetChecks } from './crop-lane-reset.mjs';
 import { markerGuidanceChecks } from './marker-guidance.mjs';
 import { insetDpiUxChecks } from './inset-dpi-ux.mjs';
 import { reuseLanesMarkerChecks } from './reuse-lanes-marker-delete.mjs';
+import { layoutConditionsChecks } from './layout-conditions.mjs';
+import { robustnessAuditChecks } from './robustness-audit.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = name => (process.argv.find(a => a.startsWith(`--${name}=`)) || '').split('=')[1];
@@ -152,6 +154,8 @@ async function runIn(name, base) {
     await runSuite('marker-guidance', () => markerGuidanceChecks(browser, base, ROOT, name));
     await runSuite('inset-dpi-ux', () => insetDpiUxChecks(browser, base, ROOT, name));
     await runSuite('reuse-lanes-marker', () => reuseLanesMarkerChecks(browser, base, ROOT, name));
+    await runSuite('layout-conditions', () => layoutConditionsChecks(browser, base, ROOT, name));
+    await runSuite('robustness-audit', () => robustnessAuditChecks(browser, base, ROOT, name));
     if (wantSuite('ui')) {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 960 } });
     const watch = page => {
