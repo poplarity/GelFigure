@@ -13,9 +13,31 @@ export async function exportSupportChecks(browser,base){
    await p.locator('#exportThanks [data-support="feedback"]').click();assert(await p.locator('#feedbackDlg').isVisible());assert(await p.locator('#feedbackMessage').isVisible());await p.locator('#feedbackClose').click();
    const state=await p.evaluate(()=>App.snapshot());await p.locator('#exportThanks [data-support="sponsor"]').click();await p.waitForFunction(()=>document.getElementById('sponsorQr')?.src.startsWith('data:image/png'));
    assert.equal(await p.locator('#sponsorOpen').getAttribute('href'),await p.evaluate(()=>new URL(GelFigureSupport.sponsor).href));assert.equal(await p.evaluate(()=>new URL(GelFigureSupport.sponsor).hostname),'qr.alipay.com');
+   assert.equal(await p.locator('#sponsorIntl').getAttribute('href'),'https://figures.biocite.org/#support');assert.equal(await p.locator('#sponsorIntl').getAttribute('target'),'_blank');assert((await p.locator('#sponsorIntl').getAttribute('rel')||'').includes('noopener'));
    assert.equal(await p.locator('#sponsorSave').getAttribute('href'),await p.locator('#sponsorQr').getAttribute('src'));assert.equal(await p.evaluate(()=>App.snapshot()),state);assert.deepEqual(external,[]);
    await p.locator('#sponsorClose').click();assert(await p.locator('#exportThanks').isVisible());
    await p.locator('#exportThanks .support-close').click();const next=p.waitForEvent('download');await p.evaluate(()=>document.getElementById('btnSVG').click());await next;assert(await p.locator('#exportThanks').isVisible());
+  });
+  await check('international support link enforces allowlist, switches language cleanly, and fits narrow desktop',async()=>{
+   await p.setViewportSize({width:1280,height:800});
+   await p.locator('#btnCommunity').click();await p.locator('#communityChoices [data-support="sponsor"]').click();
+   await p.waitForSelector('#sponsorIntl');const enText=await p.locator('#sponsorIntl').textContent();assert(enText.includes('international support'));
+   const box=await p.locator('#sponsorIntl').boundingBox(),qrBox=await p.locator('#sponsorQr').boundingBox();
+   assert(box&&box.width>0&&box.x>=0&&box.x+box.width<=1280&&box.y+box.height<=800);assert(qrBox&&box.x<qrBox.x);
+   assert.equal(await p.locator('#sponsorIntl').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');
+   await p.evaluate(()=>I18N.set('zh'));
+   const zhText=await p.locator('#sponsorIntl').textContent();assert(zhText.includes('海外支持'));
+   const zhBox=await p.locator('#sponsorIntl').boundingBox(),zhQrBox=await p.locator('#sponsorQr').boundingBox();
+   assert(zhBox&&zhQrBox&&zhBox.x>zhQrBox.x);
+   await p.locator('#sponsorClose').click();await p.locator('#communityClose').click();
+   for(const bad of ['https://evil.example/pay','https://figures.biocite.org.evil.com/#support','http://figures.biocite.org/#support','https://user@figures.biocite.org:8443/#support','javascript:alert(1)']){
+    await p.evaluate(u=>{ExportSupport.links.intlSupport=u;},bad);
+    await p.locator('#btnCommunity').click();await p.locator('#communityChoices [data-support="sponsor"]').click();
+    assert.equal(await p.locator('#sponsorIntl').count(),0);
+    await p.locator('#sponsorClose').click();await p.locator('#communityClose').click();
+   }
+   await p.evaluate(()=>{ExportSupport.links.intlSupport=GelFigureSupport.intlSupport;I18N.set('en');});
+   await p.setViewportSize({width:1440,height:960});assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   });
   await check('phone export keeps the file controls and renders only configured safe sponsorship links',async()=>{
    await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>UI.isPhone());await p.evaluate(()=>{ExportSupport.links.sponsor='https://example.com/author-support';document.getElementById('btnSVG').click();});await p.waitForSelector('#resultSheet:not(.hidden)');
@@ -37,7 +59,7 @@ export async function exportSupportChecks(browser,base){
    await p.goto(pathToFileURL(path.resolve('dist/GelFigure.html')).href+'?demo=1&lang=en');await p.waitForFunction(()=>document.title.startsWith('READY '),null,{timeout:120000});await p.evaluate(()=>{App.setPref('preflight',false);document.getElementById('btnSVG').click();});
    await p.locator('#exportThanks [data-support="sponsor"]').click();await p.waitForFunction(()=>document.getElementById('sponsorQr')?.src.startsWith('data:image/png'));
    const data=await p.locator('#sponsorQr').getAttribute('src'),dir=path.resolve('test-results/export-support',browser.browserType().name());fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'qr.png'),Buffer.from(data.split(',')[1],'base64'));
-   await p.screenshot({path:path.join(dir,'sponsor.png')});assert.deepEqual(requests,[]);assert.equal(await p.locator('#sponsorOpen').getAttribute('href'),await p.evaluate(()=>new URL(GelFigureSupport.sponsor).href));
+   await p.screenshot({path:path.join(dir,'sponsor.png')});assert.deepEqual(requests,[]);assert.equal(await p.locator('#sponsorOpen').getAttribute('href'),await p.evaluate(()=>new URL(GelFigureSupport.sponsor).href));assert.equal(await p.locator('#sponsorIntl').getAttribute('href'),'https://figures.biocite.org/#support');
   }finally{await c.close();}
  });return out;
 }
