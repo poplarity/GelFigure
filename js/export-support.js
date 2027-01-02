@@ -19,23 +19,31 @@
   const sponsor=document.createElement('div');sponsor.id='sponsorDlg';sponsor.className='dlg hidden';document.body.appendChild(sponsor);
   let opener=null;
   function closeSponsor(){if(sponsor.classList.contains('hidden'))return;sponsor.classList.add('hidden');const target=opener;opener=null;if(target?.isConnected)target.focus();}
+  const coffeeSvg='<svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12c0-2.5 1.8-3.5 1.8-6M23 12c0-2.5 1.8-3.5 1.8-6M30 12c0-2.5 1.8-3.5 1.8-6" opacity=".65"/><path d="M10 18h22v11a9 9 0 0 1-9 9h-4a9 9 0 0 1-9-9V18z" fill="#fffdf9"/><path d="M32 20h3.5a4.5 4.5 0 0 1 0 9H32"/><path d="M7 42h30"/></svg>';
   function paintSponsor(){
-    const intl=intlUrl();
+    const intl=intlUrl(),useIntl=L('zh','en')==='en'&&!!intl;
+    const payBody=useIntl
+      ?`<div class="sponsor-coffee" id="sponsorCoffee" aria-hidden="true">${coffeeSvg}</div>
+      <div class="support-actions"><a class="btn support-intl" id="sponsorIntl" target="_blank" rel="noopener noreferrer">Buy me a coffee</a></div>`
+      :`<img id="sponsorQr" alt="${L('作者提供的支付宝收款码','Author-provided Alipay payment QR code')}">
+      <p class="sponsor-scan">${L('使用支付宝扫一扫','Scan with Alipay')}</p>
+      <p class="hint">${L('手机可长按二维码保存，再到支付宝相册扫码；也可打开收款链接。支付前请在支付宝核对收款方。','On a phone, save the QR image and scan it from Alipay, or open the payment link. Check the recipient in Alipay before paying.')}</p>
+      <div class="support-actions"><a class="btn primary" id="sponsorOpen" target="_blank" rel="noopener noreferrer">${L('打开支付宝收款链接','Open Alipay payment link')}</a><a class="btn" id="sponsorSave" download="GelFigure_alipay.png" target="_blank" rel="noopener noreferrer">${L('保存二维码','Save QR code')}</a></div>`;
     sponsor.innerHTML=`<div class="dlg-body sponsor-body" role="dialog" aria-modal="true" aria-labelledby="sponsorTitle">
       <button class="dlg-x" id="sponsorClose" aria-label="${L('关闭','Close')}">×</button>
       <h3 id="sponsorTitle">${L('支持 GelFigure 的持续维护','Support continued work on GelFigure')}</h3>
       <p>${L('制作和维护这个工具不容易，反复开发、调试也要花钱买 Token。如果 GelFigure 帮你省了时间，欢迎自愿支持我补一点 Token 成本、回回血，让我能继续开发和维护。谢谢你的支持！','Building and maintaining this tool takes time and paid AI tokens. If GelFigure saved you time, you can optionally help cover token costs so I can keep improving it. Thank you for your support!')}</p>
-      <img id="sponsorQr" alt="${L('作者提供的支付宝收款码','Author-provided Alipay payment QR code')}">
-      <p class="sponsor-scan">${L('使用支付宝扫一扫','Scan with Alipay')}</p>
-      <p class="hint">${L('手机可长按二维码保存，再到支付宝相册扫码；也可打开收款链接。支付前请在支付宝核对收款方。','On a phone, save the QR image and scan it from Alipay, or open the payment link. Check the recipient in Alipay before paying.')}</p>
-      <div class="support-actions"><a class="btn primary" id="sponsorOpen" target="_blank" rel="noopener noreferrer">${L('打开支付宝收款链接','Open Alipay payment link')}</a><a class="btn" id="sponsorSave" download="GelFigure_alipay.png" target="_blank" rel="noopener noreferrer">${L('保存二维码','Save QR code')}</a>${intl?`<a class="btn support-intl" id="sponsorIntl" target="_blank" rel="noopener noreferrer">${L('海外赞助','Sponsor online')}</a>`:''}</div>
+      ${payBody}
       <p class="hint">${L('赞助完全自愿，不影响工具功能或导出。','Support is optional and does not affect tools or exports.')}</p>
       <div class="sponsor-star"><strong>${L('也欢迎在 GitHub 点个 Star','A GitHub Star also helps')}</strong><p>${L('如果喜欢这个工具，有 GitHub 账号的话，欢迎点个 Star，帮助更多人发现 GelFigure。','If you like the tool and have a GitHub account, give the project a Star to help others discover it.')}</p><a class="btn support-star" id="sponsorStar" target="_blank" rel="noopener noreferrer">${L('去 GitHub 点 Star','Star on GitHub')}</a></div>
     </div>`;
-    const qr=$('sponsorQr'),save=$('sponsorSave');qr.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(config.alipayQr);save.hidden=true;$('sponsorOpen').href=url(links.sponsor);
-    if(intl)$('sponsorIntl').href=intl;
-    // PNG makes long-press saving work on mobile. The encoded payment destination is unchanged.
-    qr.onload=()=>{if(qr.src.startsWith('data:image/png'))return;const canvas=document.createElement('canvas');canvas.width=qr.naturalWidth*2;canvas.height=qr.naturalHeight*2;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(qr,0,0,canvas.width,canvas.height);const png=canvas.toDataURL('image/png');qr.src=png;save.href=png;save.hidden=false;};
+    if(useIntl){
+      $('sponsorIntl').href=intl;
+    }else{
+      const qr=$('sponsorQr'),save=$('sponsorSave');qr.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(config.alipayQr);save.hidden=true;$('sponsorOpen').href=url(links.sponsor);
+      // PNG makes long-press saving work on mobile. The encoded payment destination is unchanged.
+      qr.onload=()=>{if(qr.src.startsWith('data:image/png'))return;const canvas=document.createElement('canvas');canvas.width=qr.naturalWidth*2;canvas.height=qr.naturalHeight*2;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(qr,0,0,canvas.width,canvas.height);const png=canvas.toDataURL('image/png');qr.src=png;save.href=png;save.hidden=false;};
+    }
     $('sponsorStar').href=links.star;$('sponsorClose').onclick=closeSponsor;
   }
   function openSponsor(button){

@@ -511,7 +511,8 @@ select.annotation-color.is-red { color:#d32f2f; }
 .sponsor-body #sponsorQr { display:block; width:190px; max-width:100%; margin:12px auto; image-rendering:pixelated; }
 .sponsor-body .sponsor-scan { font-weight:700; color:var(--text); }
 .sponsor-body .support-actions { justify-content:center; margin-top:14px; }
-.dlg-body a.support-intl { color:#fff; background:#1b4332; border-color:#1b4332; text-decoration:none; }
+.sponsor-coffee { width:84px; height:84px; margin:18px auto 14px; border-radius:50%; background:#f6f1e7; border:1px solid #e7dcc8; color:#5a3e28; display:flex; align-items:center; justify-content:center; }
+.dlg-body a.support-intl { color:#fff; background:#1b4332; border-color:#1b4332; text-decoration:none; padding:9px 22px; font-weight:600; }
 .dlg-body a.support-intl:hover { color:#fff; background:#143326; border-color:#143326; }
 .sponsor-star { border-top:1px solid var(--line); margin-top:14px; padding-top:14px; }
 .sponsor-star p { margin:8px 0 12px; }
