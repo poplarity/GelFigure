@@ -2,216 +2,205 @@
 
 # GelFigure
 
-**把原始 DNA 胶或蛋白胶图一键做成可投稿的成图 —— 在浏览器里完成，离线可用。**
+**把原始 DNA（琼脂糖）胶或蛋白（SDS-PAGE）胶图做成可投稿的成图 —— 在浏览器里完成，离线可用。**
 
-[**下载单文件 HTML**](https://github.com/poplarity/GelFigure/releases/download/v0.6.20/GelFigure-v0.6.20.html) · [在线使用](https://poplarity.github.io/GelFigure/) · [English](README.md)
+[**下载单文件 HTML（v0.6.20）**](https://github.com/poplarity/GelFigure/releases/download/v0.6.20/GelFigure-v0.6.20.html) · [**在线使用**](https://poplarity.github.io/GelFigure/) · [English](README.md) · [BlotFigure（Western blot 工具）](https://github.com/poplarity/BlotFigure)
 
 [![CI](https://github.com/poplarity/GelFigure/actions/workflows/ci.yml/badge.svg)](https://github.com/poplarity/GelFigure/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![免安装](https://img.shields.io/badge/安装-不需要-brightgreen)
 ![图片不上传](https://img.shields.io/badge/图片-不上传-brightgreen)
 
-
 </div>
 
-## 快速开始
+把成像仪或扫描仪导出的原图拖进浏览器：GelFigure 会自动判断是 DNA 胶还是蛋白胶，完成转正、裁切、泳道识别、Ladder 型号匹配以及 `bp` / `kDa` 标注。你可以直接在成图上修改泳道名和各类标注，再导出 PNG、TIFF、SVG 或可编辑 PowerPoint。所有图像处理都在本机浏览器里完成，**不用安装，胶图也不会上传**。
 
-**只需下载一个文件，用浏览器打开就能做图。不用安装、不用解压，也不用注册 GitHub。**
+<p align="center">
+  <img src="docs/screenshot-zh.png" alt="GelFigure 桌面界面：左侧为合成 SDS-PAGE 蛋白纯化胶原图，右侧为带标注的成图" width="900">
+</p>
 
-1. **[点击下载 GelFigure-v0.6.20.html](https://github.com/poplarity/GelFigure/releases/download/v0.6.20/GelFigure-v0.6.20.html)**，不到 1 MB，保存到桌面或“下载”文件夹。
-2. **双击刚下载的文件。** 它会在浏览器中打开；如果打开的是记事本等软件，右键文件 → **打开方式** → 选择 Firefox、Chrome、Edge 或 Safari。
-3. **点“选择文件”，导入你的胶图。** 核对识别出的胶种、泳道和 Marker，点泳道名填写名称，再点 **导出 PNG**。
+## 操作流程演示
 
-这一个 HTML 文件已经包含完整界面和处理功能。保存后可以断网使用，也可以把同一个文件直接发给同事。
+<p align="center">
+  <img src="docs/demo.gif" alt="GelFigure 流程演示：导入倾斜的合成胶图，自动转正、分道并标出 Marker，填写泳道名、分组线、条件行与目标条带箭头并导出" width="880">
+</p>
 
-**认准文件名：** 下载的是 **GelFigure-v0.6.20.html**，不是仓库里的 **index.html**，也不是 **Source code (zip)** 或 **Source code (tar.gz)**。不需要点 **Code → Download ZIP**。如果进入了[版本下载页](https://github.com/poplarity/GelFigure/releases/latest)，展开 **Assets（附件）**，只点结尾为 **.html** 的文件即可。
-
-**下次接着做：** 关闭前点 **文件 → 保存项目**；手机端在右上角 **⋯** 里（或 **导出 → 保存项目**）。得到的 **.gelfig** 项目文件会保存原图和标注，下次用 GelFigure 打开即可继续。
-
-**也可在线使用：** [打开 GelFigure 网页版](https://poplarity.github.io/GelFigure/)。手机、平板优先在浏览器中打开此链接；微信等软件里的 HTML 附件预览不一定能运行工具。
-
-详细步骤见[下载与打开图解](docs/getting-started.zh-CN.md)，工具内点 **?** 也可查看帮助。
-
-<img src="docs/screenshot-zh.png" alt="GelFigure：左边原图，右边成图" width="900">
-
-把成像仪或扫描仪导出的图拖进去，GelFigure 会自动判断是 DNA（琼脂糖）胶还是蛋白（SDS-PAGE）胶，转正、裁切、识别泳道、识别 Marker 型号，并按 bp 或 kDa 标出条带大小。你只需要在成图上填泳道名，然后导出。所有处理都在浏览器里完成，**胶图不上传、不安装**。
-
-<p align="center"><img src="docs/example-figure.png" alt="导出示例" width="560"></p>
+<details>
+<summary>查看导出的 DNA 胶示例图（300 dpi PNG，合成数据）</summary>
+<p align="center">
+  <img src="docs/example-figure.png" alt="合成琼脂糖胶导出成图：带分组线、EcoRI 条件行、斜体泳道名和 1.5 kb 目标条带箭头" width="560">
+</p>
+</details>
 
 ## 目录
 
-- [功能](#功能)
 - [快速开始](#快速开始)
-- [版本](#版本)
-- [隐私](#隐私)
-- [支持的输入](#支持的输入)
-- [自动识别了什么](#自动识别了什么)
-- [导出](#导出)
+- [核心功能](#核心功能)
+- [导出格式](#导出格式)
 - [图像规范](#图像规范)
+- [支持的输入与自动识别](#支持的输入与自动识别)
 - [内置 Ladder](#内置-ladder)
-- [浏览器支持](#浏览器支持)
-- [已知局限](#已知局限)
-- [开发](#开发)
-- [参与贡献](#参与贡献) · [引用](#引用) · [致谢](#致谢) · [许可证](#许可证)
+- [手机与平板使用](#手机与平板使用)
+- [本地 Agent 工具](#本地-agent-工具)
+- [隐私与本地缓存](#隐私与本地缓存)
+- [近期版本](#近期版本)
+- [浏览器支持与已知局限](#浏览器支持与已知局限)
+- [开发与测试](#开发与测试)
+- [支持作者](#支持作者) · [参与贡献](#参与贡献) · [引用](#引用) · [许可证](#许可证)
 
-## 功能
+## 快速开始
 
-**版式常驻展示与更新日志。** “版式”与其他左侧设置同级，默认展开；手机在“设置”页。新版本首次打开会出现简短更新卡片，不打断操作，导入图片后自动收起。在开始页、**文件**、**使用说明**或手机 **⋯** 中点 **更新日志**，可随时查看历次版本的中英文要点和当前运行版本。日志离线可读；记住已看版本需浏览器允许存储，清理数据或更换浏览器／离线文件后可能再次提示。开发版有明确标识。
+不用安装软件、不用解压压缩包，也不用注册 GitHub 账号。
 
-**红色标注。** 点箭头／符号、区域框、侧边括号或侧边文字，选择 **颜色 → 红色**；方框的标签及放大框同步变红。分组文字连同横线一起改色，条件名控制整行颜色。点泳道名可选中部分文字标红，未选中则作用于整个名称；点 Marker 数字可标红一个大小或这组 Marker 的标签、刻度和单位。选“默认”可恢复原色，深色胶图上的默认方框仍为白色。颜色随项目、历史和适用的样式字段保存，PNG、TIFF、SVG、可编辑 PPT 均保留；灰度胶图含红色标注时自动导出 RGB TIFF，不改变原始像素或识别结果。
+1. **[下载 GelFigure-v0.6.20.html](https://github.com/poplarity/GelFigure/releases/download/v0.6.20/GelFigure-v0.6.20.html)**（约 1 MB），保存到桌面或“下载”文件夹。
+2. **双击该文件**，在 Chrome、Edge、Firefox 或 Safari 中打开。如果默认用记事本打开，右键文件 → **打开方式** → 选择浏览器。
+3. **拖入胶图**（或点 **选择文件**），核对自动识别出的泳道和 Marker，直接在右侧成图上点击泳道编号填写名称，最后点右上角 **导出 PNG**（点旁边的 **▾** 可选 PPTX、TIFF、SVG 和补充材料文件）。
 
-**反馈和支持随时可打开。** 电脑顶栏 **反馈 / 支持**、手机 **⋯ → 反馈 / 支持作者 / Star** 都有固定入口，无需先导入或导出图片；导出提示关闭后，下次导出仍会出现。网页版可直接填写反馈，无需 GitHub 账号，FormSubmit 会将填写的内容、可选回复邮箱和工具版本转发给作者。失败会保留草稿。离线 HTML 可填写、复制，再到网页版发送。支付宝赞助与 GitHub Star 均自愿；同时修复隐藏 Marker 标签后箭头旁多留空列的问题。
+> **认准文件名**：请下载 [Releases](https://github.com/poplarity/GelFigure/releases/latest) 页面 **Assets（附件）** 中的 **`GelFigure-v0.6.20.html`**。不要单独下载仓库里的 `index.html`，日常使用也不需要下载 `Source code (zip)`。
 
-**单个泳道与局部文字格式。** 默认继续统一设置泳道名。点名称，展开 **此泳道单独设置**，按需启用自定义字号和角度；取消勾选即可恢复统一设置。选中文字后可设正体、斜体、上标、下标，未选中则作用于整个名称；“清除格式”可恢复统一字形。格式随项目、样式保存，导出 PPT 后仍可编辑。成功导出后可在工具内留下反馈，或用作者提供的支付宝码自愿赞助；查看、保存收款码不替换已导出的胶图，也不会自动打开支付。
+- **不想下载文件？** 直接打开 [GelFigure 在线版](https://poplarity.github.io/GelFigure/)。手机和平板推荐直接用系统浏览器访问此网址（微信等应用内预览本地 HTML 附件通常无法正常运行）。
+- **下次接着做**：关闭前点 **文件 → 保存项目**（手机端在右上角 **⋯** 或 **导出 → 保存项目**）。生成的 `.gelfig` 文件包含原图和全部标注，换电脑也能打开继续编辑。
+- **图文入门**：见 [docs/getting-started.zh-CN.md](docs/getting-started.zh-CN.md)，或在工具内点 **?** 查看帮助。
 
-**泳道名角度与顶部布局。** 较窄电脑窗口的导出按钮也保持在右上角。成图上方的 **泳道名角度** 可选预设，或滑动、输入 0–90° 整数角度。**自动（默认）** 沿用原有间距判断，随时选回即可恢复自动排版；角度随项目、样式保存，并用于各格式导出。
+## 核心功能
 
-**更简洁的图像操作。** 第一步保留胶种、方向、自动转正、黑白显示与自动对比度。需要时展开“微调角度”或“手动调节”查看滑块、直方图和重置；Gamma 仍需显式解锁，生效后在折叠区外提示。
+### 自动出初稿与图像控制
+- **DNA 胶与蛋白胶自动区分**：根据颜色、条带宽度、条带数量和迁移曲线自动判断胶种，同步切换 Ladder 库、匹配容差和单位（`bp` / `kDa`）；需要时在左侧一键切换，已填的名称、分组和箭头都会保留。
+- **转正、翻转与多曝光挑选**：自动校正 ±15° 以内的倾斜（手动微调支持 ±45° 并附参考网格），支持水平/垂直镜像和 90° 旋转且标注随图联动。一次拖入同一块胶的多张曝光图，自动挑选过曝最少、信噪比最好的一张，并可随时切换曝光。
+- **默认灰度，按需保留原色**：新图默认以灰度处理，提供线性色阶调整与一键黑白反转；考马斯亮蓝染色胶或彩色预染 Marker 可切到 **保留原色**。切换显示方式不改变泳道识别与标注。
 
-**更直接的泳道和 Marker 操作。** 出图范围直接拖红框；泳道数量和“框内重新识别泳道和 Marker”放在左侧（手机在“设置”页）。拖 ↔ 首尾线实时等距，拖中间线整体平移。修改条数（或按回车确认）及成功的框内重识别，会以当前红框重建工作泳道，清理框外旧线并从 1 编号；可撤销。仅拖动裁切框仍保留原泳道集合。重新识别一次完成两个步骤，保留手动确认的 Marker、定位点及取消 Marker 的选择；单纯裁切不会重新分类。名称、批量粘贴和字体字号集中在成图一侧。每个 Marker 卡片显示泳道、型号和单位。点型号可按品牌、货号或条带大小搜索，选择只预览，点“应用并识别”才改当前泳道。“核对条带”打开原图旁的参考卡：选大小、点实际条带，最后点“完成”。样式和条带明细按需展开。直接点成图上的 Marker 数字即可改字号、显示/隐藏或删除；隐藏保留校准，删除同时移除定位点。未匹配到实际条带的预测标注默认隐藏，识别结果仍需对照原图核对。旧项目的已有位置保持不变，修改可撤销。
+### 泳道与 Marker 编辑
+- **裁切框与等距泳道线**：拖动红框选择要显示的加样孔，单纯改裁切不会清空泳道名或分组。在左侧设置框内泳道数（含 Marker 和空道），拖动 `↔` 首尾泳道线即可让中间泳道均匀对齐，也可点击 **框内重新识别泳道和 Marker**。
+- **型号检索、核对条带与本机库**：点击 Marker 型号可按品牌、货号或条带大小搜索并先预览再应用，把常用型号标星后会优先匹配。点 **核对条带** 可在原图旁对照参考条带手动点击定位；自定义的 Marker 型号保存在本机 **Marker 库管理** 中，支持导出/导入 JSON 备份。
+- **剪除泳道自动加拼接标记**：选中泳道按 `H` 可剪除并自动加入拼接间隙或分隔线，原因会写入处理日志。空泳道只会给出建议，绝不会悄悄删掉。
 
-**历史项目。** 顶栏、文件菜单或手机右上角 **⋯ → 历史项目** 可打开本浏览器缓存的胶图。导入下一张图会保留上一张的进度；可改名、删除，恢复时保留裁切、标注、字体、颜色及全部曝光，不重新识别。旧版草稿自动迁移。缓存失败时会提示；缓存属于当前浏览器，清理浏览器数据、换浏览器或换电脑后不能直接访问。请另存 `.gelfig` 备份当前曝光的原图和标注，多曝光的其他原文件也请保留。
+### 直接在成图上标注与复用
+- **就地编辑与局部格式**：点击泳道名即可输入（按回车跳下一道，兼容中文输入法），支持 `0–90°` 或 **自动** 泳道名角度，并可对单条泳道单独设置字号/角度；选中部分文字可设正体、斜体、上标（`x²`）、下标（`x₂`）、字重（`400–700`）或 **红色**。
+- **论文常用标注**：跨泳道名拖动即可画分组横线（超宽时可自动换行、缩小或单行显示，避免文字相撞）；条件行支持单击循环 `+`/`−`/空，双击或 `Shift+单击` 可输入 `5×`、`24 h` 等自定义文字；点击条带吸附目标箭头并估算大小（外推或双 Marker 偏差 >10% 时标 `≈`）；支持侧边括号、自由定位侧边文字、自由文本框、`*`/`#`/`†` 标记以及可停靠/拖动的 `×2 / ×3 / ×4` 局部放大框。
+- **跨胶快速复用**：编辑泳道名时自动联想常用名称；**批量粘贴** 默认按一行一道预填当前名称，也兼容直接粘贴 Excel 行；**保留标注，更换底图** 和 **沿用最近项目** 可把已有泳道名、分组、条件和版式快速套用到新曝光或新胶上；**实验室预设** 可为每次新图自动套用常用 Marker 和默认风格。
+- **系统字体与双语界面**：成图字体可选 Arial、Times New Roman、Helvetica、Calibri 或 Cambria（不下载或内嵌字体文件）。界面可随时在中英文间切换，成图保持英文期刊惯例。
 
-**本机 Marker 库。** 手动添加或从项目、模板导入的自定义型号，连同常用收藏一起缓存，不依赖当前胶图。同一浏览器重新打开同一网址或文件，会先恢复型号再识别图片；旧数据自动迁移，Marker 区会显示实际保存状态，一种存储失效时尝试备用缓存。换电脑、浏览器或新版离线 HTML，可用 **Marker 库管理**集中常用、自定义和备份/导入。自定义默认只保存到库，需要使用时明确选择目标泳道。**备份 Marker 库 / 导入 Marker 库** 迁移；导入会合并型号并保留原有定义，备份不含胶图。清理浏览器数据或结束无痕浏览仍可能清除缓存，建议保留这个很小的 JSON 备份。
+## 导出格式
 
-- **全自动出初稿**：转正（±15°）、裁切、泳道识别、Ladder 型号识别与条带大小标注、线性对比度。
-- **DNA 胶和蛋白胶**：导入时自动判断胶种（颜色、条带宽度、条带数、迁移曲线），打开对应的模式——Ladder 库、匹配容差和单位（bp / kDa）一起切换。判断错了可在"图像"面板顶部一键切换，泳道名、分组和箭头都不会丢。
-- **直接在成图上编辑**：点泳道名就能输入，回车跳到下一条；从一个泳道名拖到另一个画分组横线；点格子切换 `+` / `−`。中文输入法选字时的回车不会误跳。
-- **泳道按加样孔编号**：裁切只是选择显示哪几孔，改裁切不会丢名称、Marker 和分组。
-- **论文常用的标注**：分组横线、`+`/`−` 条件行、区域框（可在成图旁放大展示）、侧边括号（拖尾、(Ub)n）、侧边文字（染色方法、抗体），以及非特异条带等的 `*` / `#` / `†` 标记。
-- **标注文字不再相撞**：分组文字比横线宽时自动换行（也可选缩小字号或保持一行），仍放不下就错开到上一行；Shift+Enter 手动换行；每条标注、箭头、框都能单独设字号。
-- **系统字体选择**：在成图上方「字体与字号」选择 Arial、新罗马（Times New Roman）、Helvetica、Calibri 或 Cambria；文字测量、换行、PNG/TIFF/SVG/PPTX 导出及项目、样式存档同步使用所选字体。不下载或内嵌字体文件；设备缺少所选字体时会使用替代字体，SVG/PPTX 在其他电脑打开时也一样。
-- **紧凑的 Marker 单位标题**：bp/kb/kDa 位于胶图侧边上沿稍下方，不再随着条件行增多而上移；条件表保持原来的间距，只在文字会相撞时补充必要空间。
-- **默认灰度，可切换保留原色**：新导入的图片默认以灰度处理；染色蛋白胶和彩色 Marker 可在「图像」中选择「保留原色」。切换仅改变显示，不重新识别或移动标注；已保存项目恢复其原有显示模式。原色模式保留旋转、裁切，不套用灰度的对比度、反色或 Gamma；PNG、SVG、PPTX、未裁切图和 TIFF 均跟随所选模式。
-- **目标条带箭头自动标大小**：点一下条带，箭头吸附过去并按 Marker 估算大小。超出 Marker 范围或两个 Marker 估算相差超过 10% 时标 `≈`。
-- **多张曝光一起拖入**：自动挑过曝最少、信噪比最好的一张；可随时切换，标注全部保留。
-- **旋转时标注跟着转**：泳道、条带、箭头、裁切框随图一起转动，不会错位。
-- **不用先去别的软件摆正**：图像里可水平/垂直翻转、顺时针或逆时针转 90°。翻转和 180° 会带着全部标注一起走；转 90° 会按新的方向重新识别泳道，并把你填过的泳道名按顺序保留。
-- **泳道名紧贴胶图**：条件行堆在泳道名上方，加多少行都不会把 Marker 泳道名推离图像。习惯旧排法（条件行贴胶）可在「版式」里打开开关。
-- **侧边文字可放在任意位置**：左/右竖排和胶图下方都能沿胶边移动，滑杆或在图上直接拖动都行。
-- **剪除泳道自动加拼接标记**：选中泳道按 `H` 即可，自动加拼接缝隙或分隔线，原因写入处理记录。空泳道会提示是否剪除，从不自动剪。识别错的泳道选中后按 `Delete` / `⌫` 删除。
-- **实时排好泳道线**：左侧设置泳道数（手机在“设置”页；包括 Marker 和空道），首尾拖到位，中间实时均分。关闭联动或按 Alt 可单独微调；框内重新识别按钮直接展示，同时识别泳道和 Marker。
-- **导出前体检**：相机过曝、色阶削顶、有效分辨率不足 300 dpi、字号过小、外推的大小等，能修的给一键修正。
-- **可复现**：项目文件（`.gelfig`）包含原图和全部设置；样式模板可复用；本地历史项目可在刷新后恢复进度（需浏览器允许存储）。
-- **手机上也能完整使用**：底部切换原图、成图、设置，右下角**导出**提供全部格式和分辨率。原图双指缩放；点选泳道后可微调、剪除、删除。双击已有 Marker 泳道打开编辑，新增请点 **＋ 泳道**；Marker 面板可按住标题拖动移开。导出的 PNG 直接显示成图片，长按即可存到相册（微信里不能下载文件，这样也能保存），也可以用系统分享发到其他 App。
-- **中英双语界面**，随时切换。成图本身始终是英文。
-
-## 版本
-
-当前版本 **0.6.20**（条件行支持内联自定义文字 `5×`/`50×`/`24 h` 与连续录入、桌面浮层零碰撞与核对条带/暗色箭头可视优化，以及自定义 Marker 撤销、拖拽、截断 TIFF/密度解析与 WebKit 连续输入等多项稳健性加固）。0.6.19 新增统一标注复用“保留标注，更换底图”与“沿用最近项目”、单道常用泳道名记忆与“批量粘贴”一行一道预填保格式、自定义 Marker 直接删除，以及局部放大框右侧/下方/左侧停靠拖动与低有效分辨率通俗引导。0.6 系列新增蛋白胶、论文常用标注和手机端支持；0.6.3 在每个 Release 附上单文件离线版（`GelFigure-<version>.html`，双击即用），0.6.4 重做手机端（底部导航、全格式导出、长按存图、触屏编辑），0.6.5 让分组文字不再重叠（自动换行 / 缩小字号 / 保持一行），并支持手动换行和逐项设置字号。0.6.7 新增可编辑 PowerPoint 导出，并保留可调整的图片裁切。0.6.8 新增保留原色、系统字体选择和紧凑的 Marker 单位标题。0.6.9 新增历史项目和自动恢复。0.6.10 优化泳道与 Marker 交互，加入自定义 Marker 缓存和默认灰度。0.6.11 修复顶部导出栏并新增泳道名角度调节。0.6.12 新增单泳道文字格式、工具内反馈与支持，并修复箭头间距。0.6.13 新增红色标注、常驻展开的版式区和本地更新日志。0.6.14 新增整图方向、泳道名紧贴胶图和侧边文字自由定位。0.6.15 新增桌面 Safari 适配、图片粘贴、逐项字重、自由文本框和泳道编号导出修复。0.6.16 精简图像与 Marker 操作、统一型号搜索预览，并支持框内泳道清理和从 1 编号。0.6.17 新增首次使用实验室预设与可视化自定义 Marker 构建器、泳道名手动换行、过曝胶图分道与真实 UV DNA 胶种识别改进、常用 Marker 优先识别与 2 点快速校准，以及本地 Agent CLI/MCP 工具。0.6.18 将 PNG / TIFF 导出改为画布直接合成胶图与局部放大框，修复 macOS / iOS Safari 导出缺胶图只剩图注的问题，并解决 Firefox 大图卡死与 WebKit 超大图导出失败。需要回到旧版本时：`v0.6.19`（分支 [`release/0.6.19`](https://github.com/poplarity/GelFigure/tree/release/0.6.19)）、`v0.6.18`（分支 [`release/0.6.18`](https://github.com/poplarity/GelFigure/tree/release/0.6.18)）、`v0.6.17`（分支 [`release/0.6.17`](https://github.com/poplarity/GelFigure/tree/release/0.6.17)）、`v0.6.16`（分支 [`release/0.6.16`](https://github.com/poplarity/GelFigure/tree/release/0.6.16)）、`v0.6.15`（分支 [`release/0.6.15`](https://github.com/poplarity/GelFigure/tree/release/0.6.15)）、`v0.6.14`（分支 [`release/0.6.14`](https://github.com/poplarity/GelFigure/tree/release/0.6.14)）、`v0.6.13`（分支 [`release/0.6.13`](https://github.com/poplarity/GelFigure/tree/release/0.6.13)）、`v0.6.12`（分支 [`release/0.6.12`](https://github.com/poplarity/GelFigure/tree/release/0.6.12)）、`v0.6.11`（分支 [`release/0.6.11`](https://github.com/poplarity/GelFigure/tree/release/0.6.11)）、`v0.6.10`（分支 [`release/0.6.10`](https://github.com/poplarity/GelFigure/tree/release/0.6.10)）、`v0.6.9`（分支 [`release/0.6.9`](https://github.com/poplarity/GelFigure/tree/release/0.6.9)）、`v0.6.8`（分支 [`release/0.6.8`](https://github.com/poplarity/GelFigure/tree/release/0.6.8)）、`v0.6.7`（分支 [`release/0.6.7`](https://github.com/poplarity/GelFigure/tree/release/0.6.7)）、`v0.6.6`（分支 [`release/0.6.6`](https://github.com/poplarity/GelFigure/tree/release/0.6.6)）、`v0.6.5`（分支 [`release/0.6.5`](https://github.com/poplarity/GelFigure/tree/release/0.6.5)）、`v0.6.4`、`v0.6.3`、`v0.6.2`、`v0.6.1`、`v0.6.0` 和 `v0.5.0`。
-
-## 隐私
-
-GelFigure 是静态网页，图像处理不依赖服务器。图片由浏览器里的 JavaScript 解码和处理，结果通过浏览器自己的下载功能保存。
-
-[内容安全策略（CSP）](index.html) 仅允许应用自身资源和一个指定的反馈接收地址。图像处理、编辑和导出不会上传胶图；只有主动点击“发送反馈”，才会通过 FormSubmit 转发所填文字、可选回复邮箱与工具版本，不自动附带胶图、文件名、泳道名或项目。反馈发送需要联网，赞助与 Star 页面也只在用户点击后打开。偏好设置、自定义 Ladder 和自动保存的项目（含原图、标注、历史项目和全部曝光）存在本机浏览器的本地存储里。历史项目可以逐项删除；清理浏览器站点数据也会删除缓存。缓存不会写入下载的 HTML 文件。
-
-## 支持的输入
-
-| 格式 | 说明 |
+| 格式 | 内容说明 |
 |---|---|
-| TIFF（8 / 16 / 32 位灰度、RGB、调色板） | 支持未压缩、LZW、Deflate、PackBits，大小端均可。识别使用灰度；另保留 8 位 RGB 显示，支持 RGB 和调色板原色。TIFF 的 RGB 数值按 sRGB 显示，未应用内嵌 ICC 配置（检测到时会提示）。原始文件字节保持不变。 |
-| PNG / JPG / BMP | 浏览器按 8 位读取，会提示改用 16 位原始 TIFF。 |
-| `.gelfig` | GelFigure 项目文件。 |
+| **PNG** | 按 300 / 600 / 1200 dpi 渲染，写入 `pHYs` 分辨率、`sRGB` 色彩配置及 UTF-8 处理摘要（`iTXt`）。 |
+| **TIFF（LZW）** | 无损 LZW 压缩，含分辨率标签与处理摘要；纯灰度成图导 8 位灰度，含原图颜色或红色标注时自动导 8 位 RGB。 |
+| **SVG** | 矢量文字、刻度和线条，可在 Illustrator 或 Inkscape 中继续修改。 |
+| **PowerPoint（`.pptx`）** | 原生可编辑文本框、线条、箭头与括号；内部保留一份未裁切的已处理 PNG 并通过原生 `a:srcRect` 裁切，可在 PowerPoint 中直接恢复或重调裁切。详见 [docs/pptx.md](docs/pptx.md)。 |
+| **未裁切图** | 与成图相同的旋转与对比度，标出裁切框、孔号和剪除泳道，用于论文补充材料。 |
+| **原始数据** | 与导入源文件逐字节一致的原始文件，文件名附带 SHA-256 指纹。 |
+| **处理日志（JSON）** | 源文件 SHA-256、旋转角度、线性色阶、过曝/削顶统计、有效分辨率、剪除泳道原因、Ladder 拟合分数和箭头大小估算依据。 |
 
-亮带暗底（EtBr、SYBR、荧光）和暗带亮底（考马斯亮蓝、扫描胶片）的图都能处理。一个"反色"勾选框对调黑白，面板上会写明成图当前是哪种。
-
-## 自动识别了什么
-
-| 步骤 | 方法 |
-|---|---|
-| 转正 | 在 ±15° 内寻找让加样孔和条带水平的角度。更大角度可手动设置（±45°），并有参考网格。不能校正透视/梯形畸变。 |
-| 裁切 | 根据加样孔所在行和条带区域找到胶块，默认包含加样孔。 |
-| 泳道 | 结合条带信号、胶块边缘和加样孔形状（模板匹配），不会把胶边当成泳道，空孔也能找到。泳道挨在一起的蛋白胶，会用样品尚未扩散的胶顶部纠正泳道间距。仍不对时，可把首尾两条泳道拖到位后等间距排布，或只对红框内重新识别。 |
-| 胶的类型 | 导入时自动判断 DNA 胶还是蛋白胶：Coomassie 蓝染（蓝通道占优）和宽条带指向蛋白胶，细条带和条带多的 Ladder 指向 DNA 胶，迁移曲线的弯曲程度也参与投票。判断依据显示在切换按钮下方。蛋白胶用更宽的平滑和匹配容差，预染 Marker 从 4 条带起即可识别。 |
-| Marker 泳道 | 能被某个 Ladder 完整解释的泳道——而不是条带最多的泳道（蛋白胶上条带最多的是裂解液样品）。同一块胶上的多个 Marker 共用一条迁移曲线，与当前胶种的内置 Ladder 联合匹配（常用型号优先）。 |
-| 条带大小 | 稳健拟合（RANSAC + 多项式）加保序匹配；拖动一条条带，其余会围绕它重新拟合。 |
-
-## 导出
-
-| 导出 | 内容 |
-|---|---|
-| PNG | 按所选 dpi（300 / 600 / 1200）渲染，带 `pHYs`（分辨率）、`sRGB` 和嵌入的处理摘要（`iTXt`，UTF-8）。 |
-| TIFF | LZW，带分辨率标签和处理摘要。含原图颜色或彩色标注时导出 8 位 RGB，纯灰度成图导出 8 位灰度。 |
-| SVG | 矢量文字和线条，可在 Illustrator / Inkscape 中修改。 |
-| PPTX | 打开即为完整成图，文字和图形可编辑，图片可重新裁切。文件内部保留未裁切的已处理图像，详见 [PowerPoint 导出说明](docs/pptx.md)。 |
-| 未裁切图 | 与成图相同的旋转和对比度，标出裁切框、孔号和剪除的泳道，放补充材料。 |
-| 原始数据 | 原样导出源文件（逐字节一致），文件名带 SHA-256。 |
-| 处理日志（JSON） | 源文件 SHA-256、旋转、线性色阶、过曝与削顶统计、有效分辨率、剪除的泳道及原因、Ladder 吻合度、每个箭头大小的估算依据。 |
-
-"版式"里会显示**胶图本身的有效分辨率**（凝胶像素 ÷ 印刷宽度）。低于 300 dpi 时会告诉你多宽以内才能保证 300 dpi，并可一键改宽。成图总宽可以直接设为期刊栏宽（85 / 120 / 180 mm）。
+**版式** 面板会实时显示胶图在所选印刷宽度下的 **有效分辨率**（支持一键按 85 / 120 / 180 mm 期刊栏宽排版）。导出栅格图前，**导出前检查** 会排查相机过曝、色阶削顶、低于 300 dpi、字号过小和外推大小，并提供一键修正或一键改导可编辑 PPTX。
 
 ## 图像规范
 
-GelFigure 参照常见期刊的图像要求（如 Nature、PLOS、JBC；参见 Rossner & Yamada, *J Cell Biol* 2004, "What's in a picture?"）：
+GelFigure 参照 Nature、PLOS、JBC 等期刊常见的图像处理规范（参见 Rossner & Yamada, *J Cell Biol* 2004）：
 
-- 只做**线性、全图**调整。Gamma 默认锁定为 1，解锁后会写进图注提示。
-- 区分**相机过曝**（原始数据已饱和，只能重拍）和**色阶削顶**（显示设置导致，可调回）。
-- 剪除的泳道有可见的**拼接间隙或分隔线**，并生成图注参考文字。不同凝胶的泳道不能拼进同一面板。
-- 每次导出都带处理摘要；未裁切图和原始文件可导出放补充材料。
+- 默认只做 **线性、全图** 对比度调整；Gamma 锁定为 `1.0`，主动解锁后会在图注提示中注明。
+- 区分 **相机过曝**（原始数据已饱和，需重新拍摄）与 **色阶削顶**（显示设置导致，可调回）。
+- 剪除泳道一律保留可见的 **拼接间隙或分隔线** 并记录日志；不同凝胶的泳道不应拼入同一面板。
+- 每次导出均附带处理摘要，并可一键导出未裁切图和原始数据作为补充材料。
 
-GelFigure 帮你合规，但**是否符合期刊要求仍由作者负责**。
+工具用于协助记录和合规检查，**最终是否满足投稿期刊要求仍由作者自行核实负责**。
+
+## 支持的输入与自动识别
+
+| 输入格式 | 说明 |
+|---|---|
+| **TIFF**（8 / 16 / 32 位灰度、RGB、调色板） | 推荐格式。支持未压缩、LZW、Deflate、PackBits（大端/小端）。分析使用灰度，另保留 RGB/调色板数据用于 **保留原色** 模式（按 sRGB 显示，检测到内嵌 ICC 会提示）。 |
+| **PNG / JPG / BMP** | 浏览器按 8 位读取，工具会提示优先使用原始 16 位 TIFF。在开始页可直接从剪贴板粘贴图片。 |
+| **`.gelfig`** | GelFigure 项目文件，包含原图与全部编辑状态。 |
+
+亮带暗底（EtBr、SYBR、荧光）与暗带亮底（考马斯亮蓝、扫描胶片）均可自动处理。
+
+| 自动识别步骤 | 实现方式 |
+|---|---|
+| 转正 | 在 ±15° 内搜索使加样孔和条带水平的旋转角度（不校正透视/梯形畸变）。 |
+| 裁切与泳道 | 定位胶块并综合条带信号、胶边和加样孔模板匹配；泳道拥挤的蛋白胶会结合胶顶部未扩散区修正间距。 |
+| 胶的类型 | 综合颜色特征（如考马斯蓝）、条带宽度、条带数量和迁移曲线曲率判断，判断依据显示在切换按钮下方。 |
+| Marker 与大小 | 挑选能被内置 Ladder 完整解释的泳道（标星型号优先），同胶多条 Marker 共享迁移曲线，用稳健 RANSAC + 多项式拟合条带大小。 |
 
 ## 内置 Ladder
 
-**DNA Ladder**（23 种）：Thermo Scientific GeneRuler：1 kb、1 kb Plus、100 bp、100 bp Plus、50 bp、DNA Ladder Mix、Low Range、Ultra Low Range、Express · NEB：1 kb、100 bp、1 kb Plus · Takara：DL2000、DL5000、DL15000 · 全式金 TransGen：Trans2K、Trans2K Plus、Trans2K Plus II、Trans5K、Trans15K · 天根 Tiangen：Marker D2000 · 翌圣 Yeasen：GoldBand 1 kb、GoldBand 100 bp Plus。
+- **23 种 DNA Ladder**（`bp` / `kb`）：Thermo Scientific GeneRuler（1 kb、1 kb Plus、100 bp、100 bp Plus、50 bp、DNA Ladder Mix、Low Range、Ultra Low Range、Express）、NEB（1 kb、100 bp、1 kb Plus）、Takara（DL2000、DL5000、DL15000）、全式金 TransGen（Trans2K、Trans2K Plus、Trans2K Plus II、Trans5K、Trans15K）、天根 Tiangen（Marker D2000）、翌圣 Yeasen（GoldBand 1 kb、GoldBand 100 bp Plus）。
+- **42 种蛋白 Ladder**（`kDa`，表观分子量）：Bio-Rad Precision Plus（Dual Color、All Blue、Kaleidoscope、Unstained、Dual Xtra）、Thermo / Invitrogen（PageRuler、PageRuler Plus、Unstained、Spectra Multicolor、Novex Sharp、SeeBlue Plus2）、NEB、Abcam、GenScript、翌圣、雅酶、碧云天、全式金、索莱宝、生工。
 
-[`docs/ladders.md`](docs/ladders.md) 里列出了每个型号的货号、条带数和参考带，也写明了哪几个型号条带完全相同、无法自动区分（把你常用的那个设为常用型号即可）。
+完整货号、条带数以及条带完全相同而无法自动区分的型号对见 [docs/ladders.md](docs/ladders.md)。预染蛋白 Marker 的标称大小基于 Tris-glycine 体系，换胶浓度或缓冲液会产生偏移，导出前检查会提醒在图注写明 *apparent molecular weight*。其他型号可在 **Marker → Marker 库管理** 中自行添加。
 
-**蛋白 Ladder**（41 种，kDa，表观分子量）：Bio-Rad Precision Plus（Dual Color、All Blue、Kaleidoscope、Unstained、Dual Xtra）· Thermo / Invitrogen（PageRuler、PageRuler Plus、Unstained、Spectra Multicolor、Novex Sharp、SeeBlue Plus2）· NEB · Abcam · GenScript · 翌圣 · 雅酶 · 碧云天 · 全式金 · 索莱宝 · 生工。预染条带的大小是在 Tris-glycine 体系下标定的，换胶浓度或缓冲体系会偏移，读出的数值是估算值；导出前的预检会提醒在图注中写 "apparent molecular weight"。
+## 手机与平板使用
 
-其他型号可在 **Marker → 自定义 Ladder** 中添加，自定义 Ladder 会随样式和项目文件一起保存。想把型号加进内置库供所有人使用，请看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+在手机端，底部导航栏可切换 **原图**、**成图**、**设置** 和 **导出**（支持全部格式和分辨率）。支持双指缩放、点选泳道微调/剪除/删除，导出的 PNG 直接以图片展示，长按即可存到相册（在微信内无法下载文件时也能保存）。
 
-## Agent 工具（开发版）
+<p align="center">
+  <img src="docs/mobile-preview.png" alt="GelFigure 手机端界面：左图为原图泳道对齐页，右图为标注后的成图页" width="620">
+</p>
 
-`dev` 提供本地 CLI、MCP 与可移植 skill。Agent 先阅读用户提供或授权的实验记录、分析图片，集中询问未确认的信息；只有准备方案就绪后才正式出图。支持 PNG/TIFF/SVG/可编辑 PPTX、`.gelfig` 项目、处理记录和检查报告，复用网页版的处理与导出引擎。
+## 本地 Agent 工具
 
-参见 [Agent 安装与操作说明](docs/agent-interface.zh-CN.md)。独立的 `agent/` 工具管理 Chromium，不要求用户另装 Chrome；便携构建包含 Node 和匹配的无界面运行时。当前是开发版工具分发，请核对文档中的平台验证和字体限制。Agent 宿主需要支持本地命令或 MCP，网页本身仍无需 Node 或 MCP。
+`agent/` 目录提供本地命令行（CLI）、MCP 服务以及可移植的 Agent Skill（`skills/gelfigure`），通过托管的无界面 Chromium 运行时复用网页版同一套分析与导出引擎，不要求本机另装 Chrome，GelFigure 自身也不会上传图片。工作流会先读取实验记录并分析胶图，集中确认缺失信息、生成校验方案后再导出 PNG、TIFF、SVG、可编辑 PPTX、`.gelfig` 与处理日志。
 
-## 浏览器支持
+安装、MCP 配置与平台说明见 [docs/agent-interface.zh-CN.md](docs/agent-interface.zh-CN.md)（[English](docs/agent-interface.md)）。网页版仍可完全独立运行，不依赖 Node 或 MCP。
 
-Windows、macOS、Linux 上较新的 Chrome、Edge、Firefox，以及 Safari 16.4 及以上。每次改动都会在 Chromium、Firefox、WebKit 三个内核上自动测试。v0.6.15 的桌面界面与 PNG 导出也已在 macOS Safari 27.0 中实际检查。
+## 隐私与本地缓存
 
-双击打开下载的 HTML 文件时，部分浏览器会禁用本地文件的 IndexedDB，此时除"自动保存草稿"外一切正常。需要草稿功能请用在线版，或使用"保存项目"。
+GelFigure 是纯静态网页，没有后端服务，不会自动发起任何外联请求。
 
-## 已知局限
+- 页面[内容安全策略（CSP）](index.html)只允许加载自身资源和一个显式配置的文字反馈接口（FormSubmit），**仅在**你主动点击 **发送反馈** 时提交所填文字、可选回复邮箱与版本号，绝不附带图片、文件名、泳道名或项目。
+- 赞助页和 GitHub Star 链接只在点击后打开。
+- 偏好设置、自定义 Marker、实验室预设和历史项目（含缓存曝光）都存在当前浏览器的本地存储 / IndexedDB 中，不会写入下载的 HTML 文件；随时可在 **历史项目** 中逐条删除或清理浏览器站点数据。
 
-如果页面只剩文字和没有排版的按钮，说明样式文件没有加载成功，或浏览器关闭了页面样式。可按 Ctrl+Shift+R（macOS 为 Command+Shift+R）强制刷新。离线使用请下载 [Releases](https://github.com/poplarity/GelFigure/releases/latest) 中的**单文件 HTML**，或**完整解压 ZIP**，保持 `css/`、`js/` 与 `index.html` 在一起；仓库里的 `index.html` 单独下载不能运行完整工具。
+## 近期版本
 
-浏览器禁止存储或空间不足时，仍可编辑和导出；偏好与自定义 Marker 仅在当前页面暂存，关闭前请使用**保存项目**。自动草稿恢复另需浏览器允许 IndexedDB。
+当前版本：**v0.6.20**。
 
-- 自动识别已在 DNA 琼脂糖胶、考马斯亮蓝染色的 SDS-PAGE 胶和合成胶图上验证。泳道挨得很近的蛋白胶（例如全细胞裂解液）可能把相邻泳道并成一条，可在左侧填写泳道数（手机在“设置”页），再拖首尾线对齐。如果在你的图上识别失败，欢迎[提交 issue](https://github.com/poplarity/GelFigure/issues/new/choose)。
-- 暂不支持条带灰度定量。
-- Bio-Rad `.scn` / `.1sc` 等专有格式需先导出为 TIFF。不支持 BigTIFF。
-- 16 位 PNG 会被浏览器按 8 位读取。
+- **v0.6.20**：条件行支持内联自定义文字（`5×`、`24 h`），优化桌面浮层零遮挡与暗色胶图箭头对比度，加固自定义 Marker 撤销、TIFF 解码与 WebKit 连续编辑。
+- **v0.6.19**：新增 **保留标注，更换底图** 与 **沿用最近项目** 标注复用、常用泳道名联想、预填式批量粘贴、自定义 Marker 直接删除、可停靠/拖动局部放大框与更直白的有效分辨率提示。
+- **v0.6.18**：PNG/TIFF 导出改为内存画布直接分层合成，修复 Safari 导出缺胶图及 Firefox/WebKit 大图卡死问题。
+- **v0.6.17**：新增首次使用实验室预设、可视化自定义 Marker 构建器、泳道名手动换行、标星 Marker 优先匹配与两点快速校准，以及本地 Agent CLI/MCP 工具。
 
-## 开发
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/poplarity/GelFigure/releases)（上一正式版保留在分支 [`release/0.6.19`](https://github.com/poplarity/GelFigure/tree/release/0.6.19)）。
 
-以下内容面向修改源码的开发者。只使用工具请按上面的单文件下载步骤操作。源码版需要保留 `index.html` 旁的 `css/` 和 `js/` 文件夹。
+## 浏览器支持与已知局限
 
-没有构建步骤，也没有依赖：纯 HTML、CSS、JavaScript，用普通 `<script>` 标签加载，所以也能从 `file://` 直接运行。目录结构和测试方法见 [英文 README 的 Development 部分](README.md#development)。
+- **浏览器**：Windows、macOS、Linux 上较新的 Chrome、Edge、Firefox 以及 Safari 16.4+。每次提交均在 Chromium、Firefox 和 WebKit 三内核自动跑测试。直接从硬盘双击打开离线 HTML（`file://`）时，部分浏览器会禁用 IndexedDB；此时编辑和导出均正常，如需历史草稿请用在线版或主动 **保存项目**。
+- **泳道拥挤的蛋白胶**：全细胞裂解液等相邻泳道紧贴的胶图偶尔会把邻道合并，可在第 2 步手动设定泳道数后拖动首尾线对齐。
+- **条带定量**：GelFigure 专注电泳图排版与标注，不提供灰度定量；Western blot 制图与固定 ROI 定量请使用姊妹工具 [BlotFigure](https://github.com/poplarity/BlotFigure)。
+- **输入格式**：Bio-Rad `.scn` / `.1sc` 等专有成像仪格式需先导出为 TIFF；暂不支持 BigTIFF，浏览器会将 16 位 PNG 按 8 位读取。
+- **页面样式丢失？** 如果源码版打开后只显示纯文字，按 `Ctrl+Shift+R`（macOS 为 `Cmd+Shift+R`）强制刷新，并确认 `css/` 和 `js/` 与 `index.html` 在同一目录；日常使用建议直接下载 [Releases](https://github.com/poplarity/GelFigure/releases/latest) 中的单文件 HTML。
+
+## 开发与测试
+
+纯 HTML、CSS 与普通 `<script>` 加载的 JavaScript，零运行依赖、无需构建即可本地打开（兼容 `file://`）。完整模块列表见 [英文 README 的 Development 部分](README.md#development)。
 
 ```bash
-npm install
+npm ci
 npx playwright install chromium firefox webkit
-npm test
+npm test                         # 三内核全量回归
+npm test -- --browser=chromium   # 单内核快速测试
+npm run build                    # 打包单文件 dist/GelFigure.html
+npm test --prefix agent          # 本地 Agent CLI/MCP 测试
 ```
 
-也可以直接在浏览器里打开 `test/test.html`（应显示 `"allOk": true`）和 `index.html?demo=1&uitest=1`。
+## 支持作者
+
+GelFigure 以 MIT 协议完全免费开源。如果它帮你省下了做图的时间：
+
+- 欢迎给仓库点一个 **GitHub Star**，让更多科研同行看到它。
+- 自愿赞助：可在工具内点击 **反馈 / 支持** 扫码通过支付宝支持作者，海外用户也可访问 [支持页面](https://figures.biocite.org/#support)。
 
 ## 参与贡献
 
-欢迎提交问题、识别失败的胶图（请确认你有权公开）、新的 Ladder 型号、翻译和代码。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎提交 Bug 反馈、可公开分享的难识别胶图、带厂商货号出处的 Ladder 型号、翻译改进与代码 PR，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 引用
 
-如果 GelFigure 对你的论文有帮助，欢迎引用，见 [CITATION.cff](CITATION.cff)，或点 GitHub 页面上的 "Cite this repository"。
+如果 GelFigure 对你的论文有帮助，欢迎按 [CITATION.cff](CITATION.cff) 引用，或直接点击 GitHub 页面右侧的 **Cite this repository**。
 
 ## 致谢
 
-GelFigure 由 [poplarity](https://github.com/poplarity) 设计与开发。
-
-开发使用的 API 额度由 **Zhao Bowen**（[@zhober](https://github.com/zhober)）提供。
+GelFigure 由 [poplarity](https://github.com/poplarity) 设计与维护。开发使用的 API 额度由 **Zhao Bowen**（[@zhober](https://github.com/zhober)）提供。
 
 ## 许可证
 
