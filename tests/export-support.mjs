@@ -21,14 +21,12 @@ export async function exportSupportChecks(browser,base){
   await check('international support link enforces allowlist, switches language cleanly, and fits narrow desktop',async()=>{
    await p.setViewportSize({width:1280,height:800});
    await p.locator('#btnCommunity').click();await p.locator('#communityChoices [data-support="sponsor"]').click();
-   await p.waitForSelector('#sponsorIntl');const enText=await p.locator('#sponsorIntl').textContent();assert(enText.includes('international support'));
-   const box=await p.locator('#sponsorIntl').boundingBox(),qrBox=await p.locator('#sponsorQr').boundingBox();
-   assert(box&&box.width>0&&box.x>=0&&box.x+box.width<=1280&&box.y+box.height<=800);assert(qrBox&&box.x<qrBox.x);
+   await p.waitForSelector('#sponsorIntl');assert.equal(await p.locator('#sponsorIntl').textContent(),'Sponsor online');
+   const box=await p.locator('#sponsorIntl').boundingBox();
+   assert(box&&box.width>0&&box.x>=0&&box.x+box.width<=1280&&box.y+box.height<=800);
    assert.equal(await p.locator('#sponsorIntl').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');
    await p.evaluate(()=>I18N.set('zh'));
-   const zhText=await p.locator('#sponsorIntl').textContent();assert(zhText.includes('海外支持'));
-   const zhBox=await p.locator('#sponsorIntl').boundingBox(),zhQrBox=await p.locator('#sponsorQr').boundingBox();
-   assert(zhBox&&zhQrBox&&zhBox.x>zhQrBox.x);
+   assert.equal(await p.locator('#sponsorIntl').textContent(),'海外赞助');
    await p.locator('#sponsorClose').click();await p.locator('#communityClose').click();
    for(const bad of ['https://evil.example/pay','https://figures.biocite.org.evil.com/#support','http://figures.biocite.org/#support','https://user@figures.biocite.org:8443/#support','javascript:alert(1)']){
     await p.evaluate(u=>{ExportSupport.links.intlSupport=u;},bad);

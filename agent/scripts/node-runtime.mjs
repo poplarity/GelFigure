@@ -9,8 +9,18 @@ export async function officialNode(version='22.22.0'){
   const sums=(await fetchBytes(base+'SHASUMS256.txt')).toString(),match=sums.split('\n').find(l=>l.trim().endsWith('  '+name));if(!match)throw Error('No official checksum for '+name);
   const bytes=await fetchBytes(base+name),actual=crypto.createHash('sha256').update(bytes).digest('hex');if(actual!==match.slice(0,64))throw Error('Official Node archive checksum mismatch');
   const archive=path.join(folder,name);await fs.writeFile(archive,bytes);
-  const r=platform==='win32'?spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command','Expand-Archive -LiteralPath $env:GELFIGURE_NODE_ARCHIVE -DestinationPath $env:GELFIGURE_NODE_DEST'],{encoding:'utf8',env:{...process.env,GELFIGURE_NODE_ARCHIVE:archive,GELFIGURE_NODE_DEST:folder}}):spawnSync('tar',['-xzf',archive,'-C',folder],{encoding:'utf8'});
-  if(r.status!==0)throw Error('Node extraction failed: '+r.stderr);
-  return{binary:path.join(folder,stem,platform==='win32'?'node.exe':'bin/node'),license:path.join(folder,stem,'LICENSE'),cleanup:()=>fs.rm(folder,{recursive:true,force:true}),download:{url:base+name,sha256:actual}};
+  const binary=path.join(folder,stem,platform==='win32'?'node.exe':'bin/node');
+  if(platform==='win32'){
+   let r=spawnSync('tar',['-xf',archive,'-C',folder],{encoding:'utf8'});
+   if(r.status!==0){
+    r=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command','$ErrorActionPreference="Stop"; Expand-Archive -LiteralPath $env:GELFIGURE_NODE_ARCHIVE -DestinationPath $env:GELFIGURE_NODE_DEST -Force'],{encoding:'utf8',env:{...process.env,GELFIGURE_NODE_ARCHIVE:archive,GELFIGURE_NODE_DEST:folder}});
+    if(r.status!==0)throw Error('Node extraction failed: '+(r.stderr||r.error?.message||'status '+r.status));
+   }
+  }else{
+   const r=spawnSync('tar',['-xzf',archive,'-C',folder],{encoding:'utf8'});
+   if(r.status!==0)throw Error('Node extraction failed: '+(r.stderr||r.error?.message||'status '+r.status));
+  }
+  await fs.access(binary);
+  return{binary,license:path.join(folder,stem,'LICENSE'),cleanup:()=>fs.rm(folder,{recursive:true,force:true}),download:{url:base+name,sha256:actual}};
  }catch(e){await fs.rm(folder,{recursive:true,force:true});throw e;}
 }

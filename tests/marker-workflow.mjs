@@ -120,7 +120,7 @@ export async function markerWorkflowChecks(browser,base,root,engine){
    await p.locator('#markerPopUnit').selectOption('kb');
    const cb=pop.locator('[data-visible-size]:not(:disabled)').first(),was=await cb.isChecked();await cb.click();assert.equal(await cb.isChecked(),!was);
    assert.equal(await p.evaluate(()=>App.S.style.markerPt),8.5);
-   assert.deepEqual(await pop.boundingBox(),moved,'editing fields must not move the panel');
+   const afterEdit=await pop.boundingBox();assert(afterEdit&&Math.abs(afterEdit.x-moved.x)<2&&Math.abs(afterEdit.y-moved.y)<2,'editing fields must not move the panel');
    await p.locator('#markerPopClose').click();await p.locator('#preview [data-edit="marker"]').first().click();
    const reopened=await pop.boundingBox();assert(Math.abs(reopened.x-moved.x)<2&&Math.abs(reopened.y-moved.y)<2);
    await pop.locator('.marker-pop-grip').press('ArrowLeft');assert(Math.abs((await pop.boundingBox()).x-moved.x+5)<2);

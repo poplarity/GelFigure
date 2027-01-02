@@ -248,6 +248,12 @@ export async function robustnessAuditChecks(browser, base, root, engine) {
       const labelAfter = await p.evaluate(() => App.S.labels[0].at);
       assert(labelAfter > 0.35, 'dragLabel must survive App.refresh() rebuild and commit new position: ' + labelAfter);
 
+      await p.waitForFunction(() => {
+        const el = document.querySelector('#preview g[data-edit="note"]');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
       const noteBefore = await p.evaluate(() => ({ x: App.S.notes[0].x, y: App.S.notes[0].y }));
       const noteBox = await p.locator('#preview g[data-edit="note"]').boundingBox();
       await p.mouse.move(noteBox.x + noteBox.width / 2, noteBox.y + noteBox.height / 2);

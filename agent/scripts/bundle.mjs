@@ -10,7 +10,9 @@ const out=path.resolve(arg('out')),node=path.resolve(arg('node')||downloaded.bin
 try{await fs.lstat(out);throw Error('Output exists; choose a new directory');}catch(e){if(e.code!=='ENOENT')throw e;}
 const core=path.dirname(require.resolve('playwright-core/package.json')),catalog=JSON.parse(await fs.readFile(path.join(core,'browsers.json'),'utf8'));
 const cache=path.resolve(arg('browser-cache')||process.env.PLAYWRIGHT_BROWSERS_PATH||({darwin:path.join(os.homedir(),'Library/Caches/ms-playwright'),win32:path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData/Local'),'ms-playwright'),linux:path.join(process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'ms-playwright')}[process.platform]));
-const executableCheck=spawnSync(node,['--version'],{encoding:'utf8'});if(executableCheck.status!==0)throw Error('Node binary cannot execute');
+let executableCheck=spawnSync(node,['--version'],{encoding:'utf8'});
+if(executableCheck.status!==0&&process.platform==='win32'){Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);executableCheck=spawnSync(node,['--version'],{encoding:'utf8'});}
+if(executableCheck.status!==0)throw Error('Node binary cannot execute: '+node+' ('+(executableCheck.error?.message||executableCheck.stderr||'status='+executableCheck.status+' signal='+executableCheck.signal)+')');
 const nodeVersion=executableCheck.stdout.trim();if(Number(nodeVersion.slice(1).split('.')[0])<22)throw Error('Node22 or newer required');
 const licenses=[arg('node-license'),downloaded?.license,path.resolve(node,'../../LICENSE'),path.resolve(node,'../LICENSE'),path.resolve(node,'../../share/doc/node/LICENSE'),path.resolve(node,'../../../LICENSE')].filter(Boolean);
 let nodeLicense;for(const p of licenses){try{const s=await fs.readFile(p,'utf8');if(s.includes('Node.js')||s.includes('Node')&&s.includes('Permission is hereby granted')){nodeLicense=s;break;}}catch{}}
