@@ -237,7 +237,11 @@ export async function robustnessAuditChecks(browser, base, root, engine) {
         App.commit();
       });
       await p.waitForSelector('#preview g[data-edit="label"]');
-      const lblBox = await p.locator('#preview g[data-edit="label"]').boundingBox();
+      const rectOf = async sel => (await p.locator(sel).boundingBox())
+        || (await p.locator(sel + ' text').first().boundingBox())
+        || (await p.evaluate(s => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; }, sel));
+      const lblBox = await rectOf('#preview g[data-edit="label"]');
+      assert(lblBox, 'label bounding box must be available');
       await p.mouse.move(lblBox.x + lblBox.width / 2, lblBox.y + lblBox.height / 2);
       await p.mouse.down();
       // Move in multiple steps so App.refresh() rebuilds the SVG DOM mid-drag!
@@ -255,7 +259,8 @@ export async function robustnessAuditChecks(browser, base, root, engine) {
         return r.width > 0 && r.height > 0;
       });
       const noteBefore = await p.evaluate(() => ({ x: App.S.notes[0].x, y: App.S.notes[0].y }));
-      const noteBox = await p.locator('#preview g[data-edit="note"]').boundingBox();
+      const noteBox = await rectOf('#preview g[data-edit="note"]');
+      assert(noteBox, 'note bounding box must be available');
       await p.mouse.move(noteBox.x + noteBox.width / 2, noteBox.y + noteBox.height / 2);
       await p.mouse.down();
       await p.mouse.move(noteBox.x + noteBox.width / 2 + 25, noteBox.y + noteBox.height / 2 + 20, { steps: 4 });
